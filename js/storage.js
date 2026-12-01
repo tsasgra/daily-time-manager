@@ -130,9 +130,10 @@
       topic: '',
       serverUrl: 'https://ntfy.sh',
       leadMinutes: 5,
-      rangeDays: 2,
+      rangeMode: 'auto',     // 'auto' (365-day daily auto) | '1' | '2' | '3'
+      autoDailyServer: true, // Vercel Schedule 00:00 VN daily push (when Cloud Sync active)
       notifyPomodoro: true,
-      autoNotifyOnEdit: false,
+      autoNotifyOnEdit: true,
       scheduledKeys: {}
     };
   }
@@ -150,15 +151,18 @@
         }
       }
     }
+    const rawMode = raw.rangeMode != null ? String(raw.rangeMode) : (raw.rangeDays != null ? 'auto' : 'auto');
+    const validMode = ['auto', '1', '2', '3'].includes(rawMode) ? rawMode : 'auto';
     return {
       topic: typeof raw.topic === 'string' ? raw.topic.trim().slice(0, 64) : '',
       serverUrl: (typeof raw.serverUrl === 'string' && raw.serverUrl.trim().startsWith('https://'))
         ? raw.serverUrl.trim().replace(/\/+$/, '')
         : def.serverUrl,
       leadMinutes: [0, 5, 10, 15, 30].includes(Number(raw.leadMinutes)) ? Number(raw.leadMinutes) : 5,
-      rangeDays: [1, 2, 3].includes(Number(raw.rangeDays)) ? Number(raw.rangeDays) : 2,
+      rangeMode: validMode,
+      autoDailyServer: raw.autoDailyServer !== false,
       notifyPomodoro: raw.notifyPomodoro !== false,
-      autoNotifyOnEdit: Boolean(raw.autoNotifyOnEdit),
+      autoNotifyOnEdit: raw.autoNotifyOnEdit !== false,
       scheduledKeys: cleanScheduled
     };
   }

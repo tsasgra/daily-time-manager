@@ -6,6 +6,19 @@
     },
     "api/notify.js": {
       "maxDuration": 25
+    },
+    "api/daily-notify.mjs": {
+      "maxDuration": 30,
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ]
+    }
+  },
+  "schedules": {
+    "daily-iphone-notify": {
+      "schedule": "0 0 * * *",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "function": "api/daily-notify"
     }
   },
   "headers": [

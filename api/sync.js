@@ -135,10 +135,21 @@ module.exports = async function handler(req, res) {
       }
 
       await runRedisCommand(redis, ['SET', redisKey, serialized]);
+
+      // Register or unregister this workspace for Vercel daily auto-notify schedule
+      const ntfyCfg = safeData.settings && safeData.settings.ntfy;
+      const hasValidTopic = ntfyCfg && typeof ntfyCfg.topic === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(ntfyCfg.topic.trim());
+      if (hasValidTopic && ntfyCfg.autoDailyServer !== false) {
+        await runRedisCommand(redis, ['SADD', 'nhipngay:v2:notify_subscribers', redisKey]);
+      } else {
+        await runRedisCommand(redis, ['SREM', 'nhipngay:v2:notify_subscribers', redisKey]);
+      }
+
       return res.status(200).json({
         ok: true,
         bytes: byteLength,
-        syncedAt: record.syncedAt
+        syncedAt: record.syncedAt,
+        dailyAutoNotifyRegistered: Boolean(hasValidTopic && ntfyCfg.autoDailyServer !== false)
       });
     }
 

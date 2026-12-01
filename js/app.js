@@ -224,6 +224,7 @@
     ntfyCopyTopicBtn: $('ntfyCopyTopicBtn'),
     ntfyLeadSelect: $('ntfyLeadSelect'),
     ntfyRangeSelect: $('ntfyRangeSelect'),
+    ntfyAutoDailyBanner: $('ntfyAutoDailyBanner'),
     ntfyPomodoroCheck: $('ntfyPomodoroCheck'),
     ntfyAutoEditCheck: $('ntfyAutoEditCheck'),
     notifyQueueCount: $('notifyQueueCount'),
@@ -1903,13 +1904,19 @@
         topic: '',
         serverUrl: 'https://ntfy.sh',
         leadMinutes: 5,
-        rangeDays: 2,
+        rangeMode: 'auto',
+        autoDailyServer: true,
         notifyPomodoro: true,
-        autoNotifyOnEdit: false,
+        autoNotifyOnEdit: true,
         scheduledKeys: {}
       };
     }
     return state.settings.ntfy;
+  }
+
+  function resolveRangeDaysFromMode(mode) {
+    if (mode === 'auto') return 2; // Today + tomorrow buffer on client; server cron handles all 365 days at 00:00 VN
+    return [1, 2, 3].includes(Number(mode)) ? Number(mode) : 2;
   }
 
   function updateNotifySidebarPill() {
@@ -1921,7 +1928,11 @@
     }
     const now = Date.now();
     const activeScheduled = Object.values(cfg.scheduledKeys || {}).filter(ts => Number(ts) > now).length;
-    els.sidebarNotifyPill.textContent = activeScheduled > 0 ? `Đã hẹn ${activeScheduled}` : 'Đã bật';
+    if (cfg.rangeMode === 'auto' && cloudStatus.cloudConfigured && state.settings.syncKey) {
+      els.sidebarNotifyPill.textContent = 'Tự động 365';
+    } else {
+      els.sidebarNotifyPill.textContent = activeScheduled > 0 ? `Đã hẹn ${activeScheduled}` : 'Tự động';
+    }
   }
 
   function buildReminderKey(task, leadMinutes) {
@@ -2013,10 +2024,11 @@
     const cfg = getNtfySettings();
     els.ntfyTopicInput.value = cfg.topic || '';
     els.ntfyLeadSelect.value = String(cfg.leadMinutes != null ? cfg.leadMinutes : 5);
-    els.ntfyRangeSelect.value = String(cfg.rangeDays || 2);
+    els.ntfyRangeSelect.value = String(cfg.rangeMode || 'auto');
     els.ntfyPomodoroCheck.checked = cfg.notifyPomodoro !== false;
-    els.ntfyAutoEditCheck.checked = Boolean(cfg.autoNotifyOnEdit);
+    els.ntfyAutoEditCheck.checked = cfg.autoNotifyOnEdit !== false;
 
+    renderAutoDailyBanner();
     renderNotifyPreviewList();
     els.notifyModalOverlay.hidden = false;
     els.notifyModalOverlay.setAttribute('aria-hidden', 'false');
@@ -2027,9 +2039,40 @@
     els.notifyModalOverlay.setAttribute('aria-hidden', 'true');
   }
 
+  function renderAutoDailyBanner() {
+    const mode = els.ntfyRangeSelect.value || 'auto';
+    if (mode !== 'auto') {
+      els.ntfyAutoDailyBanner.hidden = true;
+      return;
+    }
+
+    els.ntfyAutoDailyBanner.hidden = false;
+    const isCloudReady = cloudStatus.cloudConfigured && Boolean(state.settings.syncKey);
+    els.ntfyAutoDailyBanner.classList.toggle('is-cloud-active', isCloudReady);
+
+    if (isCloudReady) {
+      els.ntfyAutoDailyBanner.innerHTML = `
+        <span>✅ <strong>Tự động 365 ngày đang chạy trên máy chủ Vercel:</strong> Đúng <strong>00:00 mỗi ngày (giờ VN)</strong>, máy chủ tự đọc lịch ngày mới từ Cloud và hẹn toàn bộ thông báo về iPhone — bạn không cần mở web!</span>
+      `;
+    } else {
+      els.ntfyAutoDailyBanner.innerHTML = `
+        <span>⚡ <strong>Tự động mỗi ngày:</strong> Mở web ngày nào tự động hẹn hết lịch ngày đó + ngày mai về iPhone. Muốn tự động 100% cả 365 ngày <em>kể cả khi không mở web</em>, hãy bật thêm <strong>Đồng bộ Cloud (Upstash Redis miễn phí trên Vercel)</strong>.</span>
+        <button type="button" class="btn-subtle sm" id="jumpToCloudSyncBtn">Cài Cloud Sync</button>
+      `;
+      const jumpBtn = $('jumpToCloudSyncBtn');
+      if (jumpBtn) {
+        jumpBtn.addEventListener('click', () => {
+          closeNotifyModal();
+          openSyncModal();
+        });
+      }
+    }
+  }
+
   function renderNotifyPreviewList() {
     const lead = Number(els.ntfyLeadSelect.value) || 0;
-    const range = Number(els.ntfyRangeSelect.value) || 2;
+    const mode = els.ntfyRangeSelect.value || 'auto';
+    const range = resolveRangeDaysFromMode(mode);
     const items = collectUpcomingReminders(range, lead);
     const pendingCount = items.filter(it => !it.alreadyScheduled).length;
 
@@ -2047,7 +2090,7 @@
 
     els.ntfyScheduleAllBtn.disabled = false;
     els.ntfyScheduleAllBtn.textContent = pendingCount > 0
-      ? `Hẹn ${pendingCount} thông báo về iPhone`
+      ? `Hẹn ngay ${pendingCount} thông báo về iPhone`
       : `Hẹn lại tất cả (${items.length} việc)`;
 
     const today = U.getTodayKey();
@@ -2082,7 +2125,8 @@
     }
     cfg.topic = rawTopic;
     cfg.leadMinutes = Number(els.ntfyLeadSelect.value) || 0;
-    cfg.rangeDays = Number(els.ntfyRangeSelect.value) || 2;
+    cfg.rangeMode = els.ntfyRangeSelect.value || 'auto';
+    cfg.autoDailyServer = cfg.rangeMode === 'auto';
     cfg.notifyPomodoro = els.ntfyPomodoroCheck.checked;
     cfg.autoNotifyOnEdit = els.ntfyAutoEditCheck.checked;
     persist();
@@ -2162,7 +2206,8 @@
       return;
     }
 
-    const allItems = collectUpcomingReminders(cfg.rangeDays, cfg.leadMinutes);
+    const rangeDays = resolveRangeDaysFromMode(cfg.rangeMode || 'auto');
+    const allItems = collectUpcomingReminders(rangeDays, cfg.leadMinutes);
     if (allItems.length === 0) {
       showToast('Không có việc nào sắp tới để hẹn thông báo.');
       return;
@@ -2206,6 +2251,43 @@
     } catch (err) {
       showToast(err.message || 'Lỗi khi hẹn thông báo về iPhone.');
       renderNotifyPreviewList();
+    }
+  }
+
+  /** Silently auto-queues today's & tomorrow's unscheduled reminders whenever user opens the web */
+  async function runSilentAutoDailySchedule() {
+    const cfg = getNtfySettings();
+    if (!cfg.topic || (cfg.rangeMode || 'auto') !== 'auto') return;
+
+    const allItems = collectUpcomingReminders(2, cfg.leadMinutes);
+    const pendingItems = allItems.filter(it => !it.alreadyScheduled).slice(0, 35);
+    if (pendingItems.length === 0) return;
+
+    try {
+      const payloadItems = pendingItems.map(it => ({
+        key: it.key,
+        title: it.title,
+        message: it.message,
+        priority: it.priority,
+        tags: it.tags,
+        click: it.click,
+        delaySeconds: it.delaySeconds
+      }));
+      const res = await S.sendNtfyNotifications(cfg.topic, cfg.serverUrl, payloadItems);
+      const fireMap = {};
+      pendingItems.forEach(it => { fireMap[it.key] = it.fireMs; });
+      (res.results || []).forEach(r => {
+        if (r.ok && r.key && fireMap[r.key]) {
+          cfg.scheduledKeys[r.key] = fireMap[r.key];
+        }
+      });
+      if (res.sent > 0) {
+        persist();
+        updateNotifySidebarPill();
+        showToast(`🔔 Đã tự động hẹn ${res.sent} thông báo sắp tới về iPhone!`);
+      }
+    } catch (_) {
+      // Stay quiet if offline
     }
   }
 
@@ -3391,7 +3473,10 @@
     els.ntfyGenerateTopicBtn.addEventListener('click', generateRandomNtfyTopic);
     els.ntfyCopyTopicBtn.addEventListener('click', copyNtfyTopic);
     els.ntfyLeadSelect.addEventListener('change', renderNotifyPreviewList);
-    els.ntfyRangeSelect.addEventListener('change', renderNotifyPreviewList);
+    els.ntfyRangeSelect.addEventListener('change', () => {
+      renderAutoDailyBanner();
+      renderNotifyPreviewList();
+    });
     els.ntfyTestBtn.addEventListener('click', handleSendNtfyTest);
     els.ntfySaveOnlyBtn.addEventListener('click', () => saveNtfySettingsFromModal(false));
     els.ntfyScheduleAllBtn.addEventListener('click', handleScheduleAllToIphone);
@@ -3618,6 +3703,7 @@
     cloudStatus.cloudConfigured = res.cloudConfigured;
     cloudStatus.provider = res.provider || 'none';
     renderSyncBadge();
+    updateNotifySidebarPill();
 
     // Auto-pull newer cloud snapshot on startup if user enabled Cloud Sync
     if (cloudStatus.cloudConfigured && state.settings.syncKey && state.settings.autoSync) {
@@ -3644,6 +3730,9 @@
         renderSyncBadge();
       }
     }
+
+    // Automatically queue today's & tomorrow's reminders whenever Auto-Daily mode is enabled
+    runSilentAutoDailySchedule();
   }
 
   init();

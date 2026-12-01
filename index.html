@@ -826,14 +826,17 @@
             </select>
           </div>
           <div class="form-group">
-            <label class="field-label" for="ntfyRangeSelect">Phạm vi hẹn thông báo (tối đa 3 ngày)</label>
+            <label class="field-label" for="ntfyRangeSelect">Chế độ hẹn thông báo</label>
             <select id="ntfyRangeSelect" class="text-input">
-              <option value="1">Chỉ hôm nay</option>
-              <option value="2" selected>Hôm nay & Ngày mai (Khuyên dùng)</option>
-              <option value="3">3 ngày tới (tối đa của ntfy.sh)</option>
+              <option value="auto" selected>Tự động mỗi ngày (đến ngày nào báo ngày đó — 365 ngày)</option>
+              <option value="1">Thủ công: Chỉ hôm nay</option>
+              <option value="2">Thủ công: Hôm nay & Ngày mai</option>
+              <option value="3">Thủ công: 3 ngày tới</option>
             </select>
           </div>
         </div>
+
+        <div class="auto-daily-banner" id="ntfyAutoDailyBanner"></div>
 
         <div class="notify-toggles-row">
           <label class="checkbox-inline">
@@ -841,8 +844,8 @@
             <span>Báo về iPhone khi hết phiên Pomodoro</span>
           </label>
           <label class="checkbox-inline">
-            <input type="checkbox" id="ntfyAutoEditCheck" />
-            <span>Tự hẹn lại khi thêm / đổi giờ việc mới</span>
+            <input type="checkbox" id="ntfyAutoEditCheck" checked />
+            <span>Tự hẹn ngay khi thêm / đổi giờ việc</span>
           </label>
         </div>
 

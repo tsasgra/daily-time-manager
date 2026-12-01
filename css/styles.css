@@ -2222,6 +2222,25 @@ button {
   border: 1px solid var(--border-subtle);
 }
 
+.auto-daily-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.08);
+  font-size: 12px;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.auto-daily-banner.is-cloud-active {
+  border-color: rgba(5, 150, 105, 0.35);
+  background: var(--success-soft);
+}
+
 .notify-preview-section {
   display: flex;
   flex-direction: column;
