@@ -493,14 +493,43 @@
         </div>
 
         <div class="form-group scope-proposal-box">
-          <label class="field-label" for="taskScopeSelect">Phạm vi áp dụng thay đổi</label>
+          <label class="field-label" for="taskScopeSelect">Phạm vi áp dụng & Độ dài thói quen</label>
+          <div class="habit-existing-badge" id="taskHabitStatus" hidden></div>
           <select id="taskScopeSelect" class="text-input">
-            <option value="single">Chỉ ngày này</option>
+            <option value="single">Chỉ ngày này (1 ngày)</option>
+            <option value="custom-days">Tùy chỉnh số ngày duy trì (kéo thanh bên dưới)</option>
             <option value="all-following">Ngày này & tất cả các ngày tiếp theo (chu kỳ 365 ngày)</option>
-            <option value="same-weekday">Ngày này & tất cả các ngày cùng thứ trong 365 ngày</option>
+            <option value="same-weekday">Ngày này & các ngày cùng thứ (theo số ngày bên dưới)</option>
             <option value="next-30">Ngày này & 30 ngày tiếp theo</option>
             <option value="next-7">Ngày này & 7 ngày tiếp theo</option>
           </select>
+
+          <div class="habit-slider-wrap">
+            <div class="habit-slider-top">
+              <span class="habit-slider-label">Kéo chọn số ngày duy trì thói quen:</span>
+              <div class="habit-days-input-group">
+                <input type="number" id="taskHabitDaysNumber" class="habit-days-num" min="1" max="365" value="1" aria-label="Số ngày duy trì" />
+                <span>ngày</span>
+              </div>
+            </div>
+            <input type="range" id="taskHabitDaysSlider" class="habit-range-slider" min="1" max="365" step="1" value="1" aria-label="Thanh kéo số ngày duy trì thói quen" />
+            <div class="habit-milestones" id="taskHabitMilestones">
+              <button type="button" class="habit-chip" data-days="1">1n</button>
+              <button type="button" class="habit-chip" data-days="7">7n</button>
+              <button type="button" class="habit-chip" data-days="21">21n ✨</button>
+              <button type="button" class="habit-chip" data-days="30">30n</button>
+              <button type="button" class="habit-chip" data-days="66">66n 🔥</button>
+              <button type="button" class="habit-chip" data-days="90">90n</button>
+              <button type="button" class="habit-chip" data-days="180">180n</button>
+              <button type="button" class="habit-chip" data-days="365">365n</button>
+            </div>
+          </div>
+
+          <label class="checkbox-inline habit-trim-row" id="taskTrimBeyondRow" hidden>
+            <input type="checkbox" id="taskTrimBeyondCheck" />
+            <span id="taskTrimBeyondLabel">Cắt bớt các ngày dư phía sau mốc kết thúc mới</span>
+          </label>
+
           <span class="scope-hint" id="taskScopeHint">Chỉ lưu cho ngày đang chọn, không ảnh hưởng các ngày khác.</span>
         </div>
 

@@ -23,6 +23,8 @@
   let proposalAutoHideTimer = null;
   let proposalHovered = false;
   let lastUndoSnapshot = null;
+  let seriesSpanMap = new Map();
+  let editingHabitStats = null;
 
   // Cloud Sync runtime state
   const cloudStatus = {
@@ -169,7 +171,14 @@
     taskPriorityInput: $('taskPriorityInput'),
     taskHighlightInput: $('taskHighlightInput'),
     taskNotesInput: $('taskNotesInput'),
+    taskHabitStatus: $('taskHabitStatus'),
     taskScopeSelect: $('taskScopeSelect'),
+    taskHabitDaysSlider: $('taskHabitDaysSlider'),
+    taskHabitDaysNumber: $('taskHabitDaysNumber'),
+    taskHabitMilestones: $('taskHabitMilestones'),
+    taskTrimBeyondRow: $('taskTrimBeyondRow'),
+    taskTrimBeyondCheck: $('taskTrimBeyondCheck'),
+    taskTrimBeyondLabel: $('taskTrimBeyondLabel'),
     taskScopeHint: $('taskScopeHint'),
 
     // Templates Modal
@@ -414,9 +423,72 @@
   }
 
   // =========================================================================
+  // HABIT SPAN TRACKER (SERIES STATS ACROSS ALL 365 DAYS)
+  // =========================================================================
+  function rebuildSeriesSpanIndex() {
+    seriesSpanMap = new Map();
+    if (!state || !state.tasksByDate) return;
+
+    for (const [dateKey, list] of Object.entries(state.tasksByDate)) {
+      if (!Array.isArray(list)) continue;
+      for (const t of list) {
+        if (!t || !t.seriesId) continue;
+        let entry = seriesSpanMap.get(t.seriesId);
+        if (!entry) {
+          entry = { count: 0, doneCount: 0, firstDate: dateKey, lastDate: dateKey, dates: [] };
+          seriesSpanMap.set(t.seriesId, entry);
+        }
+        entry.count++;
+        if (t.completed) entry.doneCount++;
+        if (dateKey < entry.firstDate) entry.firstDate = dateKey;
+        if (dateKey > entry.lastDate) entry.lastDate = dateKey;
+        entry.dates.push(dateKey);
+      }
+    }
+    seriesSpanMap.forEach(entry => entry.dates.sort());
+  }
+
+  function computeTaskHabitStats(task) {
+    if (!task) return null;
+    if (task.seriesId && seriesSpanMap.has(task.seriesId)) {
+      return seriesSpanMap.get(task.seriesId);
+    }
+    const titleLower = (task.title || '').trim().toLowerCase();
+    if (!titleLower) return null;
+    const dates = [];
+    let doneCount = 0;
+    for (const [dateKey, list] of Object.entries(state.tasksByDate)) {
+      if (!Array.isArray(list)) continue;
+      const match = list.find(t => t && t.title.trim().toLowerCase() === titleLower);
+      if (match) {
+        dates.push(dateKey);
+        if (match.completed) doneCount++;
+      }
+    }
+    dates.sort();
+    return {
+      count: dates.length,
+      doneCount,
+      firstDate: dates[0] || task.date,
+      lastDate: dates[dates.length - 1] || task.date,
+      dates
+    };
+  }
+
+  function getHabitMilestoneBadge(totalDays) {
+    if (totalDays === 21) return '✨ Mốc 21 ngày hình thành thói quen';
+    if (totalDays === 30) return '📅 Tròn 1 tháng duy trì';
+    if (totalDays === 66) return '🔥 Mốc 66 ngày thói quen tự động bền vững';
+    if (totalDays === 90) return '🚀 Tròn 1 quý (90 ngày)';
+    if (totalDays === 180) return '⭐ Nửa năm kỷ luật (180 ngày)';
+    if (totalDays >= 365) return '🏆 Trọn 1 năm (365 ngày)';
+    return '';
+  }
+
+  // =========================================================================
   // PROPAGATION ENGINE (APPLY 1 DAY'S EDITS TO FOLLOWING DAYS IN 365-DAY CYCLE)
   // =========================================================================
-  function getFutureDatesForScope(sourceDate, scope, customEndDate) {
+  function getFutureDatesForScope(sourceDate, scope, customEndDate, customTotalDays) {
     const nextDay = U.addDays(sourceDate, 1);
     let endDate = customEndDate || S.getPropagationEndDate(state, sourceDate);
 
@@ -424,6 +496,14 @@
       endDate = U.addDays(sourceDate, 7);
     } else if (scope === 'next-30') {
       endDate = U.addDays(sourceDate, 30);
+    } else if (scope === 'custom-days') {
+      const total = Math.max(1, Math.min(365, Number(customTotalDays) || 1));
+      if (total <= 1) return [];
+      endDate = U.addDays(sourceDate, total - 1);
+    } else if (scope === 'same-weekday' && customTotalDays != null) {
+      const total = Math.max(1, Math.min(365, Number(customTotalDays) || 365));
+      if (total <= 1) return [];
+      endDate = U.addDays(sourceDate, total - 1);
     }
 
     if (nextDay > endDate) return [];
@@ -453,8 +533,8 @@
    * Propagate a single created/edited/moved/resized task to target future dates.
    * Matches by seriesId first, then by previous title so renamed series still update cleanly.
    */
-  function propagateTaskUpsert(sourceTask, matchInfo, scope, customEndDate, skipUndo) {
-    const targetDates = getFutureDatesForScope(sourceTask.date, scope, customEndDate);
+  function propagateTaskUpsert(sourceTask, matchInfo, scope, customEndDate, skipUndo, customTotalDays) {
+    const targetDates = getFutureDatesForScope(sourceTask.date, scope, customEndDate, customTotalDays);
     if (targetDates.length === 0) return 0;
 
     if (!skipUndo) {
@@ -510,6 +590,29 @@
 
     persist();
     return targetDates.length;
+  }
+
+  /** Remove excess future instances of a habit strictly after cutoffDate */
+  function trimHabitAfterDate(task, matchInfo, cutoffDate) {
+    const matchSeriesId = (matchInfo && matchInfo.seriesId) || task.seriesId;
+    const matchTitleLower = ((matchInfo && matchInfo.title) || task.title).trim().toLowerCase();
+    let trimmed = 0;
+
+    for (const dateKey of Object.keys(state.tasksByDate)) {
+      if (dateKey <= cutoffDate) continue;
+      const list = state.tasksByDate[dateKey];
+      if (!Array.isArray(list) || list.length === 0) continue;
+      const filtered = list.filter(t => {
+        const isMatch = (matchSeriesId && t.seriesId === matchSeriesId) ||
+          t.title.trim().toLowerCase() === matchTitleLower;
+        if (isMatch) trimmed++;
+        return !isMatch;
+      });
+      if (filtered.length !== list.length) {
+        S.setTasksForDate(state, dateKey, filtered);
+      }
+    }
+    return trimmed;
   }
 
   /** Propagate a single task deletion to matching tasks on future dates */
@@ -1175,6 +1278,11 @@
       ? `<span class="meta-chip time-chip">${task.startTime}–${U.formatEndTime(task.startTime, task.duration)}</span>`
       : `<span class="meta-chip unscheduled-chip">Chưa xếp giờ</span>`;
 
+    const span = task.seriesId ? seriesSpanMap.get(task.seriesId) : null;
+    const habitChip = (span && span.count >= 2)
+      ? `<span class="meta-chip habit-span-chip" title="Thói quen duy trì ${span.count} ngày (${U.formatShortDate(span.firstDate)} → ${U.formatShortDate(span.lastDate)})">🔁 ${span.count} ngày</span>`
+      : '';
+
     return `
       <article
         class="task-card ${task.completed ? 'is-done' : ''} ${task.highlight ? 'is-mit' : ''}"
@@ -1205,6 +1313,7 @@
               <span class="priority-dot priority-${task.priority}"></span>
               ${U.formatDurationCompact(task.duration)}
             </span>
+            ${habitChip}
           </div>
         </div>
 
@@ -1317,6 +1426,7 @@
 
   function renderAll() {
     if (!state) return;
+    rebuildSeriesSpanIndex();
     renderHeader();
     renderWeekStrip();
     renderMiniCalendar();
@@ -1393,21 +1503,94 @@
   }
 
   // =========================================================================
-  // TASK MODAL (WITH SCOPE SELECTOR)
+  // TASK MODAL (WITH SCOPE SELECTOR & HABIT DURATION SLIDER 1 -> 365 DAYS)
   // =========================================================================
+  function setHabitSliderValue(days) {
+    const clamped = Math.max(1, Math.min(365, Math.round(Number(days) || 1)));
+    els.taskHabitDaysSlider.value = String(clamped);
+    els.taskHabitDaysNumber.value = String(clamped);
+    els.taskHabitMilestones.querySelectorAll('.habit-chip').forEach(chip => {
+      chip.classList.toggle('active', Number(chip.dataset.days) === clamped);
+    });
+  }
+
+  function syncSliderFromScopeSelect() {
+    const scope = els.taskScopeSelect.value;
+    const dateKey = els.taskDateInput.value || selectedDate;
+    if (scope === 'single') {
+      setHabitSliderValue(1);
+    } else if (scope === 'next-7') {
+      setHabitSliderValue(8);
+    } else if (scope === 'next-30') {
+      setHabitSliderValue(31);
+    } else if (scope === 'all-following') {
+      const rem = getFutureDatesForScope(dateKey, 'all-following').length + 1;
+      setHabitSliderValue(Math.min(365, rem));
+    } else if (scope === 'same-weekday') {
+      if (Number(els.taskHabitDaysSlider.value) <= 1) {
+        const rem = getFutureDatesForScope(dateKey, 'all-following').length + 1;
+        setHabitSliderValue(Math.min(365, rem));
+      }
+    } else if (scope === 'custom-days') {
+      if (Number(els.taskHabitDaysSlider.value) <= 1) {
+        setHabitSliderValue(21);
+      }
+    }
+    updateTaskScopeHint();
+  }
+
+  function handleHabitSliderChanged(rawDays) {
+    const days = Math.max(1, Math.min(365, Math.round(Number(rawDays) || 1)));
+    setHabitSliderValue(days);
+    if (days <= 1) {
+      els.taskScopeSelect.value = 'single';
+    } else if (els.taskScopeSelect.value !== 'same-weekday') {
+      els.taskScopeSelect.value = 'custom-days';
+    }
+    updateTaskScopeHint();
+  }
+
   function updateTaskScopeHint() {
     const scope = els.taskScopeSelect.value;
     const dateKey = els.taskDateInput.value || selectedDate;
+    const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
 
     if (scope === 'single') {
-      els.taskScopeHint.textContent = `Chỉ lưu cho ngày ${U.formatShortDate(dateKey)}, không làm thay đổi các ngày khác.`;
+      els.taskScopeHint.textContent = `Chỉ lưu cho ngày ${U.formatShortDate(dateKey)} (1 ngày), không làm thay đổi các ngày khác.`;
+      els.taskTrimBeyondRow.hidden = true;
+      els.taskTrimBeyondCheck.checked = false;
       return;
     }
 
-    const futureDates = getFutureDatesForScope(dateKey, scope);
+    const customDaysArg = (scope === 'custom-days' || scope === 'same-weekday') ? sliderDays : null;
+    const futureDates = getFutureDatesForScope(dateKey, scope, null, customDaysArg);
     const totalDays = futureDates.length + 1;
     const lastDate = futureDates.length > 0 ? futureDates[futureDates.length - 1] : dateKey;
-    els.taskScopeHint.textContent = `Sẽ áp dụng cho ${totalDays} ngày (từ ${U.formatShortDate(dateKey)} đến ${U.formatShortDate(lastDate)}).`;
+    const spanEnd = (scope === 'custom-days' || scope === 'same-weekday')
+      ? U.addDays(dateKey, sliderDays - 1)
+      : lastDate;
+    const milestone = getHabitMilestoneBadge(scope === 'same-weekday' ? sliderDays : totalDays);
+
+    if (scope === 'same-weekday') {
+      els.taskScopeHint.textContent = `Sẽ áp dụng cho ${totalDays} ngày ${U.getWeekdayFull(dateKey)} trong khoảng ${sliderDays} ngày (${U.formatShortDate(dateKey)} → ${U.formatShortDate(spanEnd)}).${milestone ? ' ' + milestone : ''}`;
+    } else {
+      els.taskScopeHint.textContent = `Sẽ áp dụng & duy trì trong ${totalDays} ngày liên tiếp (${U.formatShortDate(dateKey)} → ${U.formatShortDate(lastDate)}).${milestone ? ' ' + milestone : ''}`;
+    }
+
+    // Show optional trim checkbox if editing a habit that currently extends past spanEnd
+    if (editingHabitStats && editingHabitStats.dates && editingHabitStats.dates.length > 1) {
+      const excessCount = editingHabitStats.dates.filter(d => d > spanEnd).length;
+      if (excessCount > 0) {
+        els.taskTrimBeyondLabel.textContent = `Cắt bớt ${excessCount} ngày dư sau ${U.formatShortDate(spanEnd)}`;
+        els.taskTrimBeyondRow.hidden = false;
+      } else {
+        els.taskTrimBeyondRow.hidden = true;
+        els.taskTrimBeyondCheck.checked = false;
+      }
+    } else {
+      els.taskTrimBeyondRow.hidden = true;
+      els.taskTrimBeyondCheck.checked = false;
+    }
   }
 
   function ensureDurationOptionExists(durationMins) {
@@ -1486,6 +1669,17 @@
       els.taskHighlightInput.checked = Boolean(task.highlight);
       els.taskNotesInput.value = task.notes || '';
       els.deleteTaskBtn.hidden = false;
+
+      editingHabitStats = computeTaskHabitStats(task);
+      if (editingHabitStats && editingHabitStats.count > 1) {
+        els.taskHabitStatus.innerHTML = `
+          <span>🔁 Đang duy trì <strong>${editingHabitStats.count} ngày</strong> (${U.formatShortDate(editingHabitStats.firstDate)} → ${U.formatShortDate(editingHabitStats.lastDate)})</span>
+          <span>Đã xong <strong>${editingHabitStats.doneCount}/${editingHabitStats.count}</strong></span>
+        `;
+        els.taskHabitStatus.hidden = false;
+      } else {
+        els.taskHabitStatus.hidden = true;
+      }
     } else {
       els.taskModalTitle.textContent = 'Thêm công việc mới';
       els.taskIdInput.value = '';
@@ -1500,9 +1694,13 @@
       els.taskHighlightInput.checked = false;
       els.taskNotesInput.value = '';
       els.deleteTaskBtn.hidden = true;
+      editingHabitStats = null;
+      els.taskHabitStatus.hidden = true;
     }
 
     els.taskScopeSelect.value = 'single';
+    els.taskTrimBeyondCheck.checked = false;
+    setHabitSliderValue(1);
     syncTimeFieldsVisibility();
     updateTaskScopeHint();
     updateTaskTimeSpanHint();
@@ -1532,6 +1730,8 @@
     const isScheduled = els.taskScheduledCheck.checked;
     const targetDate = els.taskDateInput.value || selectedDate;
     const scope = els.taskScopeSelect.value || 'single';
+    const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
+    const shouldTrimBeyond = !els.taskTrimBeyondRow.hidden && els.taskTrimBeyondCheck.checked;
 
     const payload = {
       date: targetDate,
@@ -1585,8 +1785,17 @@
     }
 
     let propagatedCount = 0;
+    let trimmedCount = 0;
     if (scope !== 'single') {
-      propagatedCount = propagateTaskUpsert(savedTask, prevMatch, scope, null, true);
+      const customDaysArg = (scope === 'custom-days' || scope === 'same-weekday') ? sliderDays : null;
+      propagatedCount = propagateTaskUpsert(savedTask, prevMatch, scope, null, true, customDaysArg);
+      if (shouldTrimBeyond) {
+        const cutoff = (scope === 'custom-days' || scope === 'same-weekday')
+          ? U.addDays(targetDate, sliderDays - 1)
+          : (scope === 'next-7' ? U.addDays(targetDate, 7) : (scope === 'next-30' ? U.addDays(targetDate, 30) : S.getPropagationEndDate(state, targetDate)));
+        trimmedCount = trimHabitAfterDate(savedTask, prevMatch, cutoff);
+        persist();
+      }
       hideProposalBanner();
     } else {
       persist();
@@ -1599,9 +1808,10 @@
       renderAll();
     }
 
-    if (propagatedCount > 0) {
+    if (propagatedCount > 0 || trimmedCount > 0) {
+      const trimMsg = trimmedCount > 0 ? ` và cắt bớt ${trimmedCount} ngày dư` : '';
       showToast(
-        `Đã lưu "${savedTask.title}" và áp dụng cho ${propagatedCount} ngày tiếp theo.`,
+        `Đã lưu "${savedTask.title}" cho ${propagatedCount + 1} ngày${trimMsg}.`,
         { undo: true }
       );
     } else {
@@ -3424,8 +3634,14 @@
     els.taskDurationInput.addEventListener('change', updateTaskTimeSpanHint);
     els.taskCategoryInput.addEventListener('change', updateTaskTimeSpanHint);
     els.taskTitleInput.addEventListener('input', updateTaskTimeSpanHint);
-    els.taskScopeSelect.addEventListener('change', updateTaskScopeHint);
+    els.taskScopeSelect.addEventListener('change', syncSliderFromScopeSelect);
     els.taskDateInput.addEventListener('change', updateTaskScopeHint);
+    els.taskHabitDaysSlider.addEventListener('input', (e) => handleHabitSliderChanged(e.target.value));
+    els.taskHabitDaysNumber.addEventListener('change', (e) => handleHabitSliderChanged(e.target.value));
+    els.taskHabitMilestones.addEventListener('click', (e) => {
+      const chip = e.target.closest('.habit-chip');
+      if (chip) handleHabitSliderChanged(chip.dataset.days);
+    });
     els.taskForm.addEventListener('submit', handleTaskFormSubmit);
     els.closeTaskModalBtn.addEventListener('click', closeTaskModal);
     els.cancelTaskModalBtn.addEventListener('click', closeTaskModal);
