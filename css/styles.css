@@ -488,6 +488,8 @@ button {
   border-radius: 99px;
   background: var(--accent-soft);
   color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sidebar-pill.sleep-pill {
@@ -497,6 +499,15 @@ button {
 [data-theme="dark"] .sidebar-pill.sleep-pill {
   background: rgba(129, 140, 248, 0.2);
   color: #a5b4fc;
+}
+
+.sidebar-pill.notify-pill {
+  background: rgba(5, 150, 105, 0.14);
+  color: #059669;
+}
+[data-theme="dark"] .sidebar-pill.notify-pill {
+  background: rgba(52, 211, 153, 0.2);
+  color: #6ee7b7;
 }
 
 .sync-status-btn {
@@ -2184,6 +2195,115 @@ button {
   color: #fcd34d;
 }
 
+/* iPhone ntfy Notification Modal */
+.notify-guide-box {
+  background: rgba(5, 150, 105, 0.07);
+  border-color: rgba(5, 150, 105, 0.32);
+}
+
+.topic-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.topic-input-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.notify-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.notify-preview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.notify-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.notify-preview-list {
+  max-height: 185px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.notify-preview-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.notify-preview-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.notify-fire-time {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.notify-item-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notify-status-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 99px;
+  white-space: nowrap;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+}
+
+.notify-status-tag.done {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.notify-modal-footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Radio Card Options (Full-Day Propagation Modal) */
 .radio-card-grid {
   display: grid;
@@ -2967,7 +3087,7 @@ button {
   .form-row-2, .stats-kpi-grid, .radio-card-grid, .sync-status-card {
     grid-template-columns: 1fr;
   }
-  .topbar-propagate-btn span, .topbar-sleep-btn span {
+  .topbar-propagate-btn span, .topbar-sleep-btn span, .topbar-notify-btn span {
     display: none;
   }
   .sleep-presets {

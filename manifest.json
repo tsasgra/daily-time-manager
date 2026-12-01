@@ -1,0 +1,17 @@
+{
+  "name": "Nhịp Ngày — Quản lý thời gian 365 ngày",
+  "short_name": "Nhịp Ngày",
+  "description": "Lập lịch theo khung giờ 24h, quản lý 365 ngày, giấc ngủ, Pomodoro và nhắc nhở về điện thoại.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f4ef",
+  "theme_color": "#d95d39",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23d95d39'/%3E%3Ccircle cx='90' cy='90' r='54' fill='none' stroke='%23ffffff' stroke-width='12'/%3E%3Cpath d='M90 54V90L116 106' fill='none' stroke='%23ffffff' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "180x180",
+      "type": "image/svg+xml"
+    }
+  ]
+}

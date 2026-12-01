@@ -3,6 +3,9 @@
   "functions": {
     "api/sync.js": {
       "maxDuration": 15
+    },
+    "api/notify.js": {
+      "maxDuration": 25
     }
   },
   "headers": [
