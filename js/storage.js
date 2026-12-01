@@ -14,7 +14,8 @@
     { id: 'study', name: 'Học tập', color: '#7c3aed' },
     { id: 'personal', name: 'Cá nhân', color: '#059669' },
     { id: 'health', name: 'Sức khỏe', color: '#e11d48' },
-    { id: 'rest', name: 'Nghỉ ngơi', color: '#d97706' }
+    { id: 'rest', name: 'Nghỉ ngơi', color: '#d97706' },
+    { id: 'sleep', name: 'Giấc ngủ', color: '#4f46e5' }
   ];
 
   const CATEGORY_MAP = CATEGORIES.reduce((acc, c) => {
@@ -146,7 +147,7 @@
       startTime: (typeof rawTask.startTime === 'string' && /^\d{2}:\d{2}$/.test(rawTask.startTime))
         ? rawTask.startTime
         : null,
-      duration: Math.max(15, Math.min(480, Number(rawTask.duration) || 60)),
+      duration: Math.max(15, Math.min(720, Number(rawTask.duration) || 60)),
       priority: ['high', 'medium', 'low'].includes(rawTask.priority) ? rawTask.priority : 'medium',
       completed: Boolean(rawTask.completed),
       highlight: Boolean(rawTask.highlight),
@@ -378,7 +379,9 @@
         theme: 'light',
         soundEnabled: true,
         syncKey: '',
-        autoSync: true
+        autoSync: true,
+        sleepTargetHours: 8,
+        defaultBedtime: '23:00'
       }
     };
   }
@@ -444,7 +447,11 @@
         theme: obj.settings?.theme === 'dark' ? 'dark' : 'light',
         soundEnabled: obj.settings?.soundEnabled !== false,
         syncKey: typeof obj.settings?.syncKey === 'string' ? obj.settings.syncKey : '',
-        autoSync: obj.settings?.autoSync !== false
+        autoSync: obj.settings?.autoSync !== false,
+        sleepTargetHours: Math.max(4, Math.min(12, Number(obj.settings?.sleepTargetHours) || 8)),
+        defaultBedtime: (typeof obj.settings?.defaultBedtime === 'string' && /^\d{2}:\d{2}$/.test(obj.settings.defaultBedtime))
+          ? obj.settings.defaultBedtime
+          : '23:00'
       }
     };
   }

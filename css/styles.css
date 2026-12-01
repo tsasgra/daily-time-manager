@@ -488,6 +488,15 @@ button {
   color: var(--accent);
 }
 
+.sidebar-pill.sleep-pill {
+  background: rgba(79, 70, 229, 0.14);
+  color: #4f46e5;
+}
+[data-theme="dark"] .sidebar-pill.sleep-pill {
+  background: rgba(129, 140, 248, 0.2);
+  color: #a5b4fc;
+}
+
 .sync-status-btn {
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -1092,6 +1101,35 @@ button {
 
 .time-block.is-done .block-title {
   text-decoration: line-through;
+}
+
+.time-block.is-overnight-head {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+  border-bottom-style: dashed;
+}
+
+.time-block.is-overnight-cont {
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+  border-top-style: dashed;
+  cursor: pointer;
+}
+
+.overnight-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(79, 70, 229, 0.16);
+  color: #4338ca;
+}
+[data-theme="dark"] .overnight-badge {
+  background: rgba(129, 140, 248, 0.22);
+  color: #c7d2fe;
 }
 
 .block-top {
@@ -1934,6 +1972,124 @@ button {
   color: var(--text-secondary);
 }
 
+/* Time Span / Overnight Sleep Hint inside Task Modal */
+.time-span-hint {
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  background: rgba(79, 70, 229, 0.1);
+  border: 1px solid rgba(79, 70, 229, 0.28);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Sleep Modal Presets & Summary Card */
+.sleep-presets {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.sleep-preset-btn {
+  padding: 7px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.15s;
+}
+
+.sleep-preset-btn:hover {
+  border-color: #4f46e5;
+  color: var(--text-primary);
+}
+
+.sleep-preset-btn.active {
+  background: rgba(79, 70, 229, 0.15);
+  border-color: #4f46e5;
+  color: #4f46e5;
+}
+[data-theme="dark"] .sleep-preset-btn.active {
+  background: rgba(129, 140, 248, 0.22);
+  border-color: #818cf8;
+  color: #c7d2fe;
+}
+
+.sleep-summary-card {
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.11), rgba(124, 58, 237, 0.06));
+  border: 1px solid rgba(79, 70, 229, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sleep-summary-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sleep-time-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.sleep-time-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.sleep-time-val {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.sleep-time-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sleep-arrow {
+  font-size: 18px;
+  color: #4f46e5;
+  font-weight: 700;
+}
+
+.sleep-health-line {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.sleep-conflict-note {
+  font-size: 12px;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+}
+[data-theme="dark"] .sleep-conflict-note {
+  color: #fcd34d;
+}
+
 /* Radio Card Options (Full-Day Propagation Modal) */
 .radio-card-grid {
   display: grid;
@@ -2717,8 +2873,11 @@ button {
   .form-row-2, .stats-kpi-grid, .radio-card-grid, .sync-status-card {
     grid-template-columns: 1fr;
   }
-  .topbar-propagate-btn span {
+  .topbar-propagate-btn span, .topbar-sleep-btn span {
     display: none;
+  }
+  .sleep-presets {
+    grid-template-columns: repeat(3, 1fr);
   }
   .proposal-banner {
     bottom: 10px;

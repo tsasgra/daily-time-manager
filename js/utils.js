@@ -169,9 +169,40 @@
   function formatEndTime(startTime, duration) {
     const startMins = timeToMinutes(startTime);
     if (startMins === null) return '';
-    const endMins = Math.min(24 * 60, startMins + (duration || 30));
-    if (endMins === 24 * 60) return '24:00';
-    return minutesToTime(endMins);
+    const rawEnd = startMins + (duration || 30);
+    if (rawEnd === 24 * 60) return '24:00';
+    if (rawEnd > 24 * 60) {
+      return `${minutesToTime(rawEnd % (24 * 60))} (+1)`;
+    }
+    return minutesToTime(rawEnd);
+  }
+
+  function isOvernightTask(task) {
+    if (!task || !task.startTime) return false;
+    const startMins = timeToMinutes(task.startTime);
+    if (startMins === null) return false;
+    return startMins + (Number(task.duration) || 30) > 24 * 60;
+  }
+
+  function getOvernightCarryoverMinutes(task) {
+    if (!isOvernightTask(task)) return 0;
+    const startMins = timeToMinutes(task.startTime);
+    return Math.min(24 * 60, startMins + (Number(task.duration) || 30) - 24 * 60);
+  }
+
+  function evaluateSleepDuration(mins, targetHours) {
+    const hours = (mins || 0) / 60;
+    const target = Number(targetHours) || 8;
+    if (hours < 6) {
+      return { status: 'low', icon: '⚠️', label: `Thiếu ngủ (${formatDurationCompact(mins)} / mục tiêu ${target}g)` };
+    }
+    if (hours < Math.min(7, target)) {
+      return { status: 'warn', icon: '🟡', label: `Hơi ít ngủ (${formatDurationCompact(mins)} / mục tiêu ${target}g)` };
+    }
+    if (hours <= 9.5) {
+      return { status: 'good', icon: '✅', label: `Đủ giấc (${formatDurationCompact(mins)} — chuẩn 7–9g)` };
+    }
+    return { status: 'long', icon: '💤', label: `Ngủ phục hồi dài (${formatDurationCompact(mins)})` };
   }
 
   function formatBytes(bytes) {
@@ -217,17 +248,39 @@
   }
 
   /**
-   * Compute side-by-side column layout for overlapping scheduled tasks.
-   * Returns array of { task, startMins, endMins, col, colCount }.
+   * Compute side-by-side column layout for overlapping timeline segments.
+   * Accepts regular task objects OR segment wrappers { task, startMins, endMins, isContinuation, isOvernightHead }.
+   * Returns array of { task, startMins, endMins, col, colCount, isContinuation, isOvernightHead }.
    */
-  function layoutTimelineBlocks(tasks) {
-    const items = tasks
-      .map(task => {
+  function layoutTimelineBlocks(entries) {
+    const items = entries
+      .map(entry => {
+        if (entry && entry.task && typeof entry.startMins === 'number' && typeof entry.endMins === 'number') {
+          return {
+            task: entry.task,
+            startMins: entry.startMins,
+            endMins: entry.endMins,
+            isContinuation: Boolean(entry.isContinuation),
+            isOvernightHead: Boolean(entry.isOvernightHead),
+            col: 0,
+            colCount: 1
+          };
+        }
+        const task = entry;
         const startMins = timeToMinutes(task.startTime);
         if (startMins === null) return null;
         const dur = Math.max(15, Number(task.duration) || 30);
+        const crossesMidnight = startMins + dur > TIMELINE_END_HOUR * 60;
         const endMins = Math.min(TIMELINE_END_HOUR * 60, startMins + dur);
-        return { task, startMins, endMins, col: 0, colCount: 1 };
+        return {
+          task,
+          startMins,
+          endMins,
+          isContinuation: false,
+          isOvernightHead: crossesMidnight,
+          col: 0,
+          colCount: 1
+        };
       })
       .filter(Boolean)
       .sort((a, b) => a.startMins - b.startMins || b.endMins - a.endMins);
@@ -332,6 +385,9 @@
     formatDuration,
     formatDurationCompact,
     formatEndTime,
+    isOvernightTask,
+    getOvernightCarryoverMinutes,
+    evaluateSleepDuration,
     formatBytes,
     generateId,
     escapeHtml,

@@ -70,8 +70,11 @@
     completedCountLabel: $('completedCountLabel'),
     plannedHoursLabel: $('plannedHoursLabel'),
     focusedMinutesLabel: $('focusedMinutesLabel'),
+    sleepMetricLabel: $('sleepMetricLabel'),
 
     categoryFilterList: $('categoryFilterList'),
+    openSleepModalBtn: $('openSleepModalBtn'),
+    sidebarSleepPill: $('sidebarSleepPill'),
     openYearMapBtn: $('openYearMapBtn'),
     yearProgressPill: $('yearProgressPill'),
     openPropagateBtn: $('openPropagateBtn'),
@@ -93,6 +96,7 @@
     nextDayBtn: $('nextDayBtn'),
     soundToggleBtn: $('soundToggleBtn'),
     themeToggleBtn: $('themeToggleBtn'),
+    topbarSleepBtn: $('topbarSleepBtn'),
     topbarPropagateBtn: $('topbarPropagateBtn'),
     newTaskBtn: $('newTaskBtn'),
 
@@ -147,6 +151,7 @@
     timeFieldsRow: $('timeFieldsRow'),
     taskStartInput: $('taskStartInput'),
     taskDurationInput: $('taskDurationInput'),
+    taskTimeSpanHint: $('taskTimeSpanHint'),
     taskPriorityInput: $('taskPriorityInput'),
     taskHighlightInput: $('taskHighlightInput'),
     taskNotesInput: $('taskNotesInput'),
@@ -196,6 +201,21 @@
     cloudPushBtn: $('cloudPushBtn'),
     cloudPullBtn: $('cloudPullBtn'),
     vercelSetupGuide: $('vercelSetupGuide'),
+
+    // Sleep Schedule Modal
+    sleepModalOverlay: $('sleepModalOverlay'),
+    closeSleepModalBtn: $('closeSleepModalBtn'),
+    cancelSleepModalBtn: $('cancelSleepModalBtn'),
+    sleepForm: $('sleepForm'),
+    sleepSourceDateLabel: $('sleepSourceDateLabel'),
+    sleepBedtimeInput: $('sleepBedtimeInput'),
+    sleepDurationSelect: $('sleepDurationSelect'),
+    sleepPresets: $('sleepPresets'),
+    sleepSummaryPreview: $('sleepSummaryPreview'),
+    sleepNotesInput: $('sleepNotesInput'),
+    sleepScopeSelect: $('sleepScopeSelect'),
+    sleepScopeHint: $('sleepScopeHint'),
+    deleteSleepBtn: $('deleteSleepBtn'),
 
     // Floating Smart Proposal Banner
     proposalBanner: $('proposalBanner'),
@@ -739,6 +759,16 @@
   // =========================================================================
   // RENDERING: SIDEBAR METRICS & CATEGORY FILTERS
   // =========================================================================
+  function findSleepTaskForDate(dateKey) {
+    const list = getTasksForDate(dateKey);
+    return (
+      list.find(t => t.seriesId === 's_daily_sleep') ||
+      list.find(t => t.category === 'sleep') ||
+      list.find(t => /ngủ|sleep/i.test(t.title || '') && (Number(t.duration) || 0) >= 180) ||
+      null
+    );
+  }
+
   function renderSidebarMetrics() {
     const dayTasks = getTasksForDate(selectedDate);
     const total = dayTasks.length;
@@ -750,11 +780,23 @@
       .reduce((sum, t) => sum + (Number(t.duration) || 30), 0);
 
     const meta = S.getDayMeta(state, selectedDate);
+    const sleepTask = findSleepTaskForDate(selectedDate);
 
     els.dailyPercentLabel.textContent = `${pct}%`;
     els.completedCountLabel.textContent = `${done} / ${total}`;
     els.plannedHoursLabel.textContent = scheduledMins > 0 ? U.formatDurationCompact(scheduledMins) : '0p';
     els.focusedMinutesLabel.textContent = `${meta.focusMinutes || 0} phút`;
+
+    if (sleepTask) {
+      const evalRes = U.evaluateSleepDuration(sleepTask.duration, state.settings.sleepTargetHours);
+      els.sleepMetricLabel.textContent = `${U.formatDurationCompact(sleepTask.duration)} ${evalRes.icon}`;
+      els.sidebarSleepPill.textContent = sleepTask.startTime
+        ? `${sleepTask.startTime} • ${U.formatDurationCompact(sleepTask.duration)}`
+        : U.formatDurationCompact(sleepTask.duration);
+    } else {
+      els.sleepMetricLabel.textContent = 'Chưa đặt';
+      els.sidebarSleepPill.textContent = 'Đặt giờ';
+    }
 
     const offset = DAILY_RING_CIRCUMFERENCE * (1 - pct / 100);
     els.dailyRingFill.style.strokeDasharray = String(DAILY_RING_CIRCUMFERENCE);
@@ -831,11 +873,29 @@
       dayTasks = dayTasks.filter(t => t.category === categoryFilter);
     }
 
-    const laidOut = U.layoutTimelineBlocks(dayTasks);
+    // Include morning carry-over segments from yesterday's overnight blocks (e.g. Sleep 23:30 -> 07:30)
+    const prevDateKey = U.addDays(selectedDate, -1);
+    let prevOvernight = getTasksForDate(prevDateKey).filter(t => U.isOvernightTask(t));
+    if (categoryFilter !== 'all') {
+      prevOvernight = prevOvernight.filter(t => t.category === categoryFilter);
+    }
+
+    const segments = [
+      ...prevOvernight.map(task => ({
+        task,
+        startMins: 0,
+        endMins: U.getOvernightCarryoverMinutes(task),
+        isContinuation: true,
+        isOvernightHead: false
+      })),
+      ...dayTasks
+    ];
+
+    const laidOut = U.layoutTimelineBlocks(segments);
     const isDark = state.settings.theme === 'dark';
 
     const html = laidOut.map(item => {
-      const { task, startMins, endMins, col, colCount } = item;
+      const { task, startMins, endMins, col, colCount, isContinuation, isOvernightHead } = item;
       const cat = getCategory(task.category);
 
       const clampedStart = Math.max(U.TIMELINE_START_HOUR * 60, startMins);
@@ -845,17 +905,27 @@
 
       const widthPct = 100 / colCount;
       const leftPct = col * widthPct;
-      const bgTint = U.hexToRgba(cat.color, isDark ? 0.2 : 0.11);
-      const borderTint = U.hexToRgba(cat.color, isDark ? 0.45 : 0.28);
+      const bgTint = U.hexToRgba(cat.color, isDark ? (isContinuation ? 0.16 : 0.22) : (isContinuation ? 0.09 : 0.12));
+      const borderTint = U.hexToRgba(cat.color, isDark ? 0.45 : 0.3);
 
       const timeRange = `${task.startTime}–${U.formatEndTime(task.startTime, task.duration)}`;
       const compact = height < 44;
       const showNotes = height >= 68 && task.notes && task.notes.trim().length > 0;
 
+      const blockClasses = ['time-block'];
+      if (task.completed) blockClasses.push('is-done');
+      if (isOvernightHead) blockClasses.push('is-overnight-head');
+      if (isContinuation) blockClasses.push('is-overnight-cont');
+
+      const overnightBadge = isContinuation
+        ? `<span class="overnight-badge">🌙 Từ tối qua • dậy ${U.minutesToTime(endMins)}</span>`
+        : (isOvernightHead ? `<span class="overnight-badge">🌙 Qua đêm → ${U.minutesToTime((U.timeToMinutes(task.startTime) + Number(task.duration)) % 1440)}</span>` : '');
+
       return `
         <div
-          class="time-block ${task.completed ? 'is-done' : ''}"
+          class="${blockClasses.join(' ')}"
           data-task-id="${task.id}"
+          data-continuation="${isContinuation ? '1' : '0'}"
           style="
             top:${top}px;
             height:${height}px;
@@ -869,27 +939,31 @@
         >
           <div class="block-top">
             <div class="block-title-wrap">
-              <button
-                type="button"
-                class="block-check ${task.completed ? 'checked' : ''}"
-                data-action="toggle-done"
-                data-task-id="${task.id}"
-                title="${task.completed ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}"
-                style="color:${cat.color}"
-              >
-                ${task.completed ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-              </button>
+              ${!isContinuation ? `
+                <button
+                  type="button"
+                  class="block-check ${task.completed ? 'checked' : ''}"
+                  data-action="toggle-done"
+                  data-task-id="${task.id}"
+                  title="${task.completed ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}"
+                  style="color:${cat.color}"
+                >
+                  ${task.completed ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+                </button>
+              ` : '<span title="Tiếp nối từ hôm qua">🌙</span>'}
               ${task.highlight ? '<span class="block-mit-star" title="Việc trọng tâm">★</span>' : ''}
               <span class="block-title">${U.escapeHtml(task.title)}</span>
             </div>
-            <div class="block-actions">
-              <button type="button" class="block-action-btn" data-action="focus-task" data-task-id="${task.id}" title="Tập trung với Pomodoro">⏱</button>
-              <button type="button" class="block-action-btn" data-action="unschedule" data-task-id="${task.id}" title="Bỏ khỏi lịch giờ">↩</button>
-            </div>
+            ${!isContinuation ? `
+              <div class="block-actions">
+                <button type="button" class="block-action-btn" data-action="focus-task" data-task-id="${task.id}" title="Tập trung với Pomodoro">⏱</button>
+                <button type="button" class="block-action-btn" data-action="unschedule" data-task-id="${task.id}" title="Bỏ khỏi lịch giờ">↩</button>
+              </div>
+            ` : ''}
           </div>
-          ${!compact ? `<div class="block-meta"><span>${timeRange}</span><span>•</span><span>${U.formatDurationCompact(task.duration)}</span></div>` : ''}
+          ${!compact ? `<div class="block-meta"><span>${timeRange}</span><span>•</span><span>${U.formatDurationCompact(task.duration)}</span>${overnightBadge ? `<span>${overnightBadge}</span>` : ''}</div>` : ''}
           ${showNotes ? `<div class="block-notes-preview">${U.escapeHtml(task.notes)}</div>` : ''}
-          <div class="block-resize-handle" data-resize-id="${task.id}" title="Kéo để thay đổi thời lượng"></div>
+          ${!isContinuation ? `<div class="block-resize-handle" data-resize-id="${task.id}" title="Kéo để thay đổi thời lượng"></div>` : ''}
         </div>
       `;
     }).join('');
@@ -1250,6 +1324,64 @@
     els.taskScopeHint.textContent = `Sẽ áp dụng cho ${totalDays} ngày (từ ${U.formatShortDate(dateKey)} đến ${U.formatShortDate(lastDate)}).`;
   }
 
+  function ensureDurationOptionExists(durationMins) {
+    const valStr = String(durationMins);
+    const hasOpt = Array.from(els.taskDurationInput.options).some(o => o.value === valStr);
+    if (!hasOpt) {
+      const opt = document.createElement('option');
+      opt.value = valStr;
+      opt.textContent = U.formatDuration(durationMins);
+      els.taskDurationInput.appendChild(opt);
+    }
+  }
+
+  function updateTaskTimeSpanHint() {
+    const isScheduled = els.taskScheduledCheck.checked;
+    const startTime = els.taskStartInput.value;
+    const duration = Number(els.taskDurationInput.value) || 60;
+    const cat = els.taskCategoryInput.value;
+    const title = els.taskTitleInput.value || '';
+    const isSleepLike = cat === 'sleep' || /ngủ|sleep/i.test(title);
+
+    if (!isScheduled || !startTime) {
+      els.taskTimeSpanHint.hidden = true;
+      return;
+    }
+
+    const startMins = U.timeToMinutes(startTime);
+    if (startMins === null) {
+      els.taskTimeSpanHint.hidden = true;
+      return;
+    }
+
+    const rawEnd = startMins + duration;
+    const crossesMidnight = rawEnd > 24 * 60;
+
+    if (!crossesMidnight && !isSleepLike) {
+      els.taskTimeSpanHint.hidden = true;
+      return;
+    }
+
+    const endLabel = crossesMidnight
+      ? `${U.minutesToTime(rawEnd % (24 * 60))} sáng hôm sau`
+      : (rawEnd === 24 * 60 ? '24:00' : U.minutesToTime(rawEnd));
+
+    const parts = [];
+    if (crossesMidnight) {
+      parts.push(`<span>🌙 <strong>Xuyên qua nửa đêm:</strong> ${startTime} → ${endLabel} (${U.formatDuration(duration)})</span>`);
+    } else {
+      parts.push(`<span>🌙 <strong>Khung giấc ngủ:</strong> ${startTime} → ${endLabel} (${U.formatDuration(duration)})</span>`);
+    }
+
+    if (isSleepLike) {
+      const evalRes = U.evaluateSleepDuration(duration, state.settings.sleepTargetHours);
+      parts.push(`<span>${evalRes.icon} ${evalRes.label}</span>`);
+    }
+
+    els.taskTimeSpanHint.innerHTML = parts.join('');
+    els.taskTimeSpanHint.hidden = false;
+  }
+
   function openTaskModal(options = {}) {
     const { task = null, defaultStartTime = null } = options;
 
@@ -1261,7 +1393,9 @@
       els.taskCategoryInput.value = task.category;
       els.taskScheduledCheck.checked = Boolean(task.startTime);
       els.taskStartInput.value = task.startTime || '09:00';
-      els.taskDurationInput.value = String(task.duration || 60);
+      const dur = Number(task.duration) || 60;
+      ensureDurationOptionExists(dur);
+      els.taskDurationInput.value = String(dur);
       els.taskPriorityInput.value = task.priority || 'medium';
       els.taskHighlightInput.checked = Boolean(task.highlight);
       els.taskNotesInput.value = task.notes || '';
@@ -1285,6 +1419,7 @@
     els.taskScopeSelect.value = 'single';
     syncTimeFieldsVisibility();
     updateTaskScopeHint();
+    updateTaskTimeSpanHint();
 
     els.taskModalOverlay.hidden = false;
     els.taskModalOverlay.setAttribute('aria-hidden', 'false');
@@ -1477,6 +1612,12 @@
       const found = findTaskById(taskId);
       if (!found) return;
 
+      // Clicking a morning carry-over slice from yesterday opens its editor directly
+      if (blockEl.dataset.continuation === '1') {
+        openTaskModal({ task: found.task });
+        return;
+      }
+
       if (resizeHandle) {
         startBlockResize(e, blockEl, found.task);
       } else {
@@ -1576,7 +1717,7 @@
 
       const rawTop = origTop + dy;
       newMins = pxToSnappedMins(rawTop);
-      const maxStart = U.TIMELINE_END_HOUR * 60 - Math.max(15, Number(task.duration) || 30);
+      const maxStart = U.TIMELINE_END_HOUR * 60 - 15;
       newMins = Math.min(newMins, maxStart);
 
       const snappedTop = minsToTopPx(newMins);
@@ -1633,9 +1774,10 @@
     const onPointerMove = (ev) => {
       const dy = ev.clientY - startY;
       const deltaMins = (dy / U.HOUR_HEIGHT) * 60;
-      const maxDur = Math.min(480, U.TIMELINE_END_HOUR * 60 - startMins);
+      const maxDur = 720;
       newDuration = Math.max(15, Math.min(maxDur, U.snapToStep(origDuration + deltaMins, 15)));
-      const newHeight = Math.max(24, (newDuration / 60) * U.HOUR_HEIGHT - 2);
+      const visualDur = Math.min(newDuration, U.TIMELINE_END_HOUR * 60 - startMins);
+      const newHeight = Math.max(24, (visualDur / 60) * U.HOUR_HEIGHT - 2);
       blockEl.style.height = `${newHeight}px`;
 
       const metaEl = blockEl.querySelector('.block-meta');
@@ -1669,6 +1811,199 @@
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+  }
+
+  // =========================================================================
+  // SLEEP SCHEDULE & TARGET HOURS MODAL
+  // =========================================================================
+  function openSleepModal() {
+    hideProposalBanner();
+    const existing = findSleepTaskForDate(selectedDate);
+    els.sleepSourceDateLabel.textContent = `${U.getWeekdayFull(selectedDate)}, ${U.formatShortDate(selectedDate)}`;
+
+    const bedtime = (existing && existing.startTime) || state.settings.defaultBedtime || '23:00';
+    const duration = (existing && Number(existing.duration)) || Math.round((state.settings.sleepTargetHours || 8) * 60);
+    const notes = existing ? (existing.notes || '') : 'Đi ngủ đúng giờ, hạn chế màn hình trước 30 phút.';
+
+    els.sleepBedtimeInput.value = bedtime;
+    // Ensure duration exists in select
+    const durStr = String(duration);
+    if (!Array.from(els.sleepDurationSelect.options).some(o => o.value === durStr)) {
+      const opt = document.createElement('option');
+      opt.value = durStr;
+      opt.textContent = U.formatDuration(duration);
+      els.sleepDurationSelect.appendChild(opt);
+    }
+    els.sleepDurationSelect.value = durStr;
+    els.sleepNotesInput.value = notes;
+    els.sleepScopeSelect.value = 'all-following';
+    els.deleteSleepBtn.hidden = !existing;
+
+    syncSleepPresetActive();
+    updateSleepPreview();
+    updateSleepScopeHint();
+
+    els.sleepModalOverlay.hidden = false;
+    els.sleepModalOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeSleepModal() {
+    els.sleepModalOverlay.hidden = true;
+    els.sleepModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function syncSleepPresetActive() {
+    const val = Number(els.sleepDurationSelect.value) || 480;
+    els.sleepPresets.querySelectorAll('.sleep-preset-btn').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.mins) === val);
+    });
+  }
+
+  function updateSleepScopeHint() {
+    const scope = els.sleepScopeSelect.value;
+    if (scope === 'single') {
+      els.sleepScopeHint.textContent = `Chỉ áp dụng cho đêm ngày ${U.formatShortDate(selectedDate)}.`;
+      return;
+    }
+    const futureDates = getFutureDatesForScope(selectedDate, scope);
+    const totalDays = futureDates.length + 1;
+    const lastDate = futureDates.length > 0 ? futureDates[futureDates.length - 1] : selectedDate;
+    els.sleepScopeHint.textContent = `Sẽ đồng bộ lịch đi ngủ cho ${totalDays} ngày (từ ${U.formatShortDate(selectedDate)} đến ${U.formatShortDate(lastDate)}).`;
+  }
+
+  function updateSleepPreview() {
+    const bedtime = els.sleepBedtimeInput.value || '23:00';
+    const duration = Number(els.sleepDurationSelect.value) || 480;
+    const startMins = U.timeToMinutes(bedtime);
+    if (startMins === null) return;
+
+    const rawEnd = startMins + duration;
+    const crossesMidnight = rawEnd > 24 * 60;
+    const wakeMins = rawEnd % (24 * 60);
+    const wakeStr = rawEnd === 24 * 60 ? '24:00' : U.minutesToTime(wakeMins);
+    const nextDateKey = U.addDays(selectedDate, 1);
+    const wakeDayLabel = crossesMidnight
+      ? `Sáng mai (${U.formatShortDate(nextDateKey)})`
+      : `Cùng ngày (${U.formatShortDate(selectedDate)})`;
+
+    const evalRes = U.evaluateSleepDuration(duration, state.settings.sleepTargetHours);
+    const cycles = (duration / 90).toFixed(1).replace(/\.0$/, '');
+
+    // Check morning conflict on next day (if crossing midnight)
+    let conflictHtml = '';
+    if (crossesMidnight) {
+      const nextDayTasks = getTasksForDate(nextDateKey).filter(t =>
+        t.startTime && t.category !== 'sleep' && t.seriesId !== 's_daily_sleep'
+      );
+      const earlyTask = nextDayTasks.find(t => {
+        const tm = U.timeToMinutes(t.startTime);
+        return tm !== null && tm < wakeMins;
+      });
+      if (earlyTask) {
+        conflictHtml = `<div class="sleep-conflict-note">⚠️ Lưu ý: Ngày mai (${U.formatShortDate(nextDateKey)}) có việc <strong>"${U.escapeHtml(earlyTask.title)}"</strong> lúc <strong>${earlyTask.startTime}</strong>, sớm hơn giờ thức dậy <strong>${wakeStr}</strong>.</div>`;
+      }
+    }
+
+    els.sleepSummaryPreview.innerHTML = `
+      <div class="sleep-summary-times">
+        <div class="sleep-time-col">
+          <span class="sleep-time-label">Lên giường</span>
+          <span class="sleep-time-val">${bedtime}</span>
+          <span class="sleep-time-sub">${U.formatShortDate(selectedDate)}</span>
+        </div>
+        <div class="sleep-arrow">→ ${U.formatDurationCompact(duration)} →</div>
+        <div class="sleep-time-col" style="text-align:right">
+          <span class="sleep-time-label">Thức dậy dự kiến</span>
+          <span class="sleep-time-val">${wakeStr}</span>
+          <span class="sleep-time-sub">${wakeDayLabel}</span>
+        </div>
+      </div>
+      <div class="sleep-health-line">${evalRes.icon} ${evalRes.label} • ~${cycles} chu kỳ ngủ (90p/chu kỳ)</div>
+      ${conflictHtml}
+    `;
+  }
+
+  function handleSleepFormSubmit(e) {
+    e.preventDefault();
+    const bedtime = els.sleepBedtimeInput.value || '23:00';
+    const duration = Number(els.sleepDurationSelect.value) || 480;
+    const notes = els.sleepNotesInput.value.trim();
+    const scope = els.sleepScopeSelect.value || 'all-following';
+
+    const title = `Đi ngủ (đủ ${U.formatDurationCompact(duration)})`;
+
+    if (scope !== 'single') {
+      pushUndoSnapshot();
+    }
+
+    state.settings.defaultBedtime = bedtime;
+    state.settings.sleepTargetHours = Number((duration / 60).toFixed(2));
+
+    const list = [...getTasksForDate(selectedDate)];
+    let existing = findSleepTaskForDate(selectedDate);
+    let prevMatch = { seriesId: 's_daily_sleep', title };
+
+    if (existing) {
+      prevMatch = { seriesId: existing.seriesId || 's_daily_sleep', title: existing.title };
+      existing.seriesId = 's_daily_sleep';
+      existing.title = title;
+      existing.category = 'sleep';
+      existing.startTime = bedtime;
+      existing.duration = duration;
+      existing.priority = 'high';
+      existing.notes = notes;
+    } else {
+      existing = {
+        id: U.generateId('t'),
+        seriesId: 's_daily_sleep',
+        date: selectedDate,
+        title,
+        category: 'sleep',
+        startTime: bedtime,
+        duration,
+        priority: 'high',
+        completed: false,
+        highlight: false,
+        notes,
+        createdAt: Date.now()
+      };
+      list.push(existing);
+      S.setTasksForDate(state, selectedDate, list);
+    }
+
+    let propagatedCount = 0;
+    if (scope !== 'single') {
+      propagatedCount = propagateTaskUpsert(existing, prevMatch, scope, null, true);
+    } else {
+      persist();
+    }
+
+    closeSleepModal();
+    renderAll();
+
+    const wakeStr = U.formatEndTime(bedtime, duration);
+    if (propagatedCount > 0) {
+      showToast(
+        `Đã đặt lịch đi ngủ ${bedtime}–${wakeStr} (${U.formatDurationCompact(duration)}) cho ${propagatedCount + 1} ngày!`,
+        { undo: true }
+      );
+    } else {
+      showToast(`Đã đặt lịch đi ngủ ${bedtime}–${wakeStr} cho ngày ${U.formatShortDate(selectedDate)}`);
+      showProposalBanner({
+        type: 'upsert',
+        date: selectedDate,
+        task: existing,
+        prevMatch,
+        message: `Bạn vừa đặt giờ ngủ ${bedtime} (${U.formatDurationCompact(duration)}) ngày ${U.formatShortDate(selectedDate)}. Áp dụng cho tất cả các ngày tiếp theo?`
+      });
+    }
+  }
+
+  function handleDeleteSleepFromModal() {
+    const existing = findSleepTaskForDate(selectedDate);
+    if (!existing) return;
+    closeSleepModal();
+    deleteTask(existing.id);
   }
 
   // =========================================================================
@@ -2480,6 +2815,7 @@
       showToast(state.settings.soundEnabled ? 'Đã bật âm báo' : 'Đã tắt âm báo');
     });
 
+    els.topbarSleepBtn.addEventListener('click', openSleepModal);
     els.topbarPropagateBtn.addEventListener('click', openPropagateModal);
     els.newTaskBtn.addEventListener('click', () => openTaskModal());
 
@@ -2530,7 +2866,14 @@
     });
 
     // Task Modal events
-    els.taskScheduledCheck.addEventListener('change', syncTimeFieldsVisibility);
+    els.taskScheduledCheck.addEventListener('change', () => {
+      syncTimeFieldsVisibility();
+      updateTaskTimeSpanHint();
+    });
+    els.taskStartInput.addEventListener('input', updateTaskTimeSpanHint);
+    els.taskDurationInput.addEventListener('change', updateTaskTimeSpanHint);
+    els.taskCategoryInput.addEventListener('change', updateTaskTimeSpanHint);
+    els.taskTitleInput.addEventListener('input', updateTaskTimeSpanHint);
     els.taskScopeSelect.addEventListener('change', updateTaskScopeHint);
     els.taskDateInput.addEventListener('change', updateTaskScopeHint);
     els.taskForm.addEventListener('submit', handleTaskFormSubmit);
@@ -2577,6 +2920,32 @@
     });
     els.proposalOpenFullDayBtn.addEventListener('click', openPropagateModal);
     els.proposalDismissBtn.addEventListener('click', hideProposalBanner);
+
+    // Sleep Schedule Modal events
+    els.openSleepModalBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      openSleepModal();
+    });
+    els.closeSleepModalBtn.addEventListener('click', closeSleepModal);
+    els.cancelSleepModalBtn.addEventListener('click', closeSleepModal);
+    els.sleepModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.sleepModalOverlay) closeSleepModal();
+    });
+    els.sleepPresets.addEventListener('click', (e) => {
+      const btn = e.target.closest('.sleep-preset-btn');
+      if (!btn) return;
+      els.sleepDurationSelect.value = btn.dataset.mins;
+      syncSleepPresetActive();
+      updateSleepPreview();
+    });
+    els.sleepBedtimeInput.addEventListener('input', updateSleepPreview);
+    els.sleepDurationSelect.addEventListener('change', () => {
+      syncSleepPresetActive();
+      updateSleepPreview();
+    });
+    els.sleepScopeSelect.addEventListener('change', updateSleepScopeHint);
+    els.sleepForm.addEventListener('submit', handleSleepFormSubmit);
+    els.deleteSleepBtn.addEventListener('click', handleDeleteSleepFromModal);
 
     // Full-Day Propagate Modal events
     els.openPropagateBtn.addEventListener('click', () => {
@@ -2707,6 +3076,7 @@
 
       if (e.key === 'Escape') {
         closeTaskModal();
+        closeSleepModal();
         closeTemplatesModal();
         closeAnalyticsModal();
         closePropagateModal();
@@ -2721,6 +3091,7 @@
 
       const anyModalOpen =
         !els.taskModalOverlay.hidden ||
+        !els.sleepModalOverlay.hidden ||
         !els.templatesModalOverlay.hidden ||
         !els.analyticsModalOverlay.hidden ||
         !els.propagateModalOverlay.hidden ||
