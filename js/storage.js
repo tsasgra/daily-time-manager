@@ -382,7 +382,8 @@
         syncKey: '',
         autoSync: true,
         sleepTargetHours: 8,
-        defaultBedtime: '23:00'
+        defaultBedtime: '23:00',
+        timelineHourHeight: 104
       }
     };
   }
@@ -452,7 +453,10 @@
         sleepTargetHours: Math.max(4, Math.min(12, Number(obj.settings?.sleepTargetHours) || 8)),
         defaultBedtime: (typeof obj.settings?.defaultBedtime === 'string' && /^\d{2}:\d{2}$/.test(obj.settings.defaultBedtime))
           ? obj.settings.defaultBedtime
-          : '23:00'
+          : '23:00',
+        timelineHourHeight: [72, 104, 160, 240].includes(Number(obj.settings?.timelineHourHeight))
+          ? Number(obj.settings.timelineHourHeight)
+          : 104
       }
     };
   }

@@ -207,9 +207,14 @@
           <div class="panel-header">
             <div class="panel-title-group">
               <h2 class="panel-title">Lịch trình theo giờ</h2>
-              <span class="panel-hint">Nhấp khung giờ để thêm • Kéo thả để đổi giờ</span>
+              <span class="panel-hint">Nhấp để thêm • Kéo để đổi giờ</span>
             </div>
             <div class="timeline-controls">
+              <div class="zoom-control" role="group" aria-label="Độ giãn khung giờ">
+                <button type="button" class="zoom-btn" id="timelineZoomOutBtn" title="Thu gọn khoảng cách giờ" aria-label="Thu gọn">−</button>
+                <span class="zoom-label" id="timelineZoomLabel" title="Mức giãn khung giờ hiện tại">Thoáng</span>
+                <button type="button" class="zoom-btn" id="timelineZoomInBtn" title="Giãn rộng khoảng cách giờ" aria-label="Giãn rộng">+</button>
+              </div>
               <span class="live-clock" id="liveClock">--:--</span>
               <button class="btn-subtle sm" id="scrollToNowBtn" title="Cuộn tới giờ hiện tại">Tới hiện tại</button>
             </div>

@@ -15,7 +15,8 @@
 
   const TIMELINE_START_HOUR = 0;  // 00:00 (full 24-hour support)
   const TIMELINE_END_HOUR = 24;   // 24:00 (end of day)
-  const HOUR_HEIGHT = 64;         // px per hour (matches CSS --hour-height)
+  const HOUR_HEIGHT = 104;        // default px per hour (spacious)
+  const MIN_BLOCK_PX = 26;        // minimum readable height for 5-10 min blocks
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -249,17 +250,22 @@
 
   /**
    * Compute side-by-side column layout for overlapping timeline segments.
-   * Accepts regular task objects OR segment wrappers { task, startMins, endMins, isContinuation, isOvernightHead }.
-   * Returns array of { task, startMins, endMins, col, colCount, isContinuation, isOvernightHead }.
+   * Uses visual height (accounting for MIN_BLOCK_PX on short 5-10 min tasks) so
+   * adjacent short blocks never visually collide with the next block's text.
    */
-  function layoutTimelineBlocks(entries) {
+  function layoutTimelineBlocks(entries, hourHeight) {
+    const pxPerHour = Number(hourHeight) || HOUR_HEIGHT;
+    const minVisualMins = Math.ceil(((MIN_BLOCK_PX + 2) / pxPerHour) * 60);
+
     const items = entries
       .map(entry => {
         if (entry && entry.task && typeof entry.startMins === 'number' && typeof entry.endMins === 'number') {
+          const visualEndMins = Math.max(entry.endMins, entry.startMins + minVisualMins);
           return {
             task: entry.task,
             startMins: entry.startMins,
             endMins: entry.endMins,
+            visualEndMins,
             isContinuation: Boolean(entry.isContinuation),
             isOvernightHead: Boolean(entry.isOvernightHead),
             col: 0,
@@ -272,10 +278,12 @@
         const dur = Math.max(5, Number(task.duration) || 30);
         const crossesMidnight = startMins + dur > TIMELINE_END_HOUR * 60;
         const endMins = Math.min(TIMELINE_END_HOUR * 60, startMins + dur);
+        const visualEndMins = Math.max(endMins, startMins + minVisualMins);
         return {
           task,
           startMins,
           endMins,
+          visualEndMins,
           isContinuation: false,
           isOvernightHead: crossesMidnight,
           col: 0,
@@ -283,7 +291,7 @@
         };
       })
       .filter(Boolean)
-      .sort((a, b) => a.startMins - b.startMins || b.endMins - a.endMins);
+      .sort((a, b) => a.startMins - b.startMins || b.visualEndMins - a.visualEndMins);
 
     const clusters = [];
     let currentCluster = [];
@@ -292,11 +300,11 @@
     for (const item of items) {
       if (currentCluster.length === 0 || item.startMins < clusterEnd) {
         currentCluster.push(item);
-        clusterEnd = Math.max(clusterEnd, item.endMins);
+        clusterEnd = Math.max(clusterEnd, item.visualEndMins);
       } else {
         clusters.push(currentCluster);
         currentCluster = [item];
-        clusterEnd = item.endMins;
+        clusterEnd = item.visualEndMins;
       }
     }
     if (currentCluster.length > 0) clusters.push(currentCluster);
@@ -308,13 +316,13 @@
         for (let c = 0; c < colEnds.length; c++) {
           if (colEnds[c] <= item.startMins) {
             placedCol = c;
-            colEnds[c] = item.endMins;
+            colEnds[c] = item.visualEndMins;
             break;
           }
         }
         if (placedCol === -1) {
           placedCol = colEnds.length;
-          colEnds.push(item.endMins);
+          colEnds.push(item.visualEndMins);
         }
         item.col = placedCol;
       }
@@ -366,6 +374,7 @@
     TIMELINE_START_HOUR,
     TIMELINE_END_HOUR,
     HOUR_HEIGHT,
+    MIN_BLOCK_PX,
     pad2,
     toDateKey,
     parseDateKey,

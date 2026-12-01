@@ -35,6 +35,14 @@
   };
   let cloudSyncTimer = null;
 
+  // Timeline spacing / zoom presets (px per hour)
+  const TIMELINE_ZOOM_LEVELS = [
+    { px: 72, label: 'Gọn' },
+    { px: 104, label: 'Thoáng' },
+    { px: 160, label: 'Rộng' },
+    { px: 240, label: 'Chi tiết' }
+  ];
+
   // Pomodoro runtime state
   const POMO_CIRCUMFERENCE = 2 * Math.PI * 62; // ~389.56
   const DAILY_RING_CIRCUMFERENCE = 2 * Math.PI * 31; // ~194.78
@@ -103,6 +111,9 @@
     weekStrip: $('weekStrip'),
 
     liveClock: $('liveClock'),
+    timelineZoomOutBtn: $('timelineZoomOutBtn'),
+    timelineZoomLabel: $('timelineZoomLabel'),
+    timelineZoomInBtn: $('timelineZoomInBtn'),
     scrollToNowBtn: $('scrollToNowBtn'),
     timelineScroll: $('timelineScroll'),
     timelineCanvas: $('timelineCanvas'),
@@ -837,17 +848,59 @@
   }
 
   // =========================================================================
-  // RENDERING: TIMELINE GRID & BLOCKS
+  // RENDERING: TIMELINE GRID, SPACING ZOOM & BLOCKS
   // =========================================================================
-  function buildTimelineGridOnce() {
+  function getHourHeight() {
+    const val = Number(state && state.settings && state.settings.timelineHourHeight);
+    return TIMELINE_ZOOM_LEVELS.some(z => z.px === val) ? val : U.HOUR_HEIGHT;
+  }
+
+  function applyTimelineZoomUI() {
+    const px = getHourHeight();
+    document.documentElement.style.setProperty('--hour-height', `${px}px`);
+    const idx = TIMELINE_ZOOM_LEVELS.findIndex(z => z.px === px);
+    const cur = TIMELINE_ZOOM_LEVELS[idx] || TIMELINE_ZOOM_LEVELS[1];
+    els.timelineZoomLabel.textContent = cur.label;
+    els.timelineZoomOutBtn.disabled = idx <= 0;
+    els.timelineZoomInBtn.disabled = idx >= TIMELINE_ZOOM_LEVELS.length - 1;
+    buildTimelineGrid();
+  }
+
+  function stepTimelineZoom(delta) {
+    const curPx = getHourHeight();
+    const curIdx = TIMELINE_ZOOM_LEVELS.findIndex(z => z.px === curPx);
+    const nextIdx = Math.max(0, Math.min(TIMELINE_ZOOM_LEVELS.length - 1, (curIdx === -1 ? 1 : curIdx) + delta));
+    const nextPx = TIMELINE_ZOOM_LEVELS[nextIdx].px;
+    if (nextPx === curPx) return;
+
+    // Keep the currently centered time in view while zooming
+    const viewMidPx = els.timelineScroll.scrollTop + els.timelineScroll.clientHeight / 2;
+    const centerMins = (viewMidPx / curPx) * 60;
+
+    state.settings.timelineHourHeight = nextPx;
+    persist();
+    applyTimelineZoomUI();
+    renderTimelineBlocks();
+    updateNowIndicator();
+
+    const newMidPx = (centerMins / nextPx) * 60;
+    els.timelineScroll.scrollTop = Math.max(0, newMidPx - els.timelineScroll.clientHeight / 2);
+  }
+
+  function buildTimelineGrid() {
+    const px = getHourHeight();
     const totalHours = U.TIMELINE_END_HOUR - U.TIMELINE_START_HOUR;
-    els.timelineCanvas.style.height = `${totalHours * U.HOUR_HEIGHT}px`;
+    els.timelineCanvas.style.height = `${totalHours * px}px`;
+    const showQuarters = px >= 104;
+    const showHalfLabel = px >= 160;
 
     const html = [];
     for (let h = U.TIMELINE_START_HOUR; h < U.TIMELINE_END_HOUR; h++) {
       html.push(`
         <div class="hour-row" data-hour="${h}">
           <span class="hour-label">${U.pad2(h)}:00</span>
+          ${showHalfLabel ? `<span class="half-hour-label">${U.pad2(h)}:30</span>` : ''}
+          ${showQuarters ? '<span class="quarter-line q1"></span><span class="quarter-line q3"></span>' : ''}
           <span class="hour-add-hint">+ Nhấp để thêm lịch lúc ${U.pad2(h)}:00</span>
         </div>
       `);
@@ -857,17 +910,20 @@
 
   function minsToTopPx(mins) {
     const startBase = U.TIMELINE_START_HOUR * 60;
-    return ((mins - startBase) / 60) * U.HOUR_HEIGHT;
+    return ((mins - startBase) / 60) * getHourHeight();
   }
 
   function pxToSnappedMins(yPx) {
+    const px = getHourHeight();
     const startBase = U.TIMELINE_START_HOUR * 60;
-    const rawMins = startBase + (yPx / U.HOUR_HEIGHT) * 60;
-    const snapped = U.snapToStep(rawMins, 15);
-    return Math.max(startBase, Math.min(U.TIMELINE_END_HOUR * 60 - 15, snapped));
+    const rawMins = startBase + (yPx / px) * 60;
+    const step = px >= 160 ? 5 : 15;
+    const snapped = U.snapToStep(rawMins, step);
+    return Math.max(startBase, Math.min(U.TIMELINE_END_HOUR * 60 - 5, snapped));
   }
 
   function renderTimelineBlocks() {
+    const hourHeight = getHourHeight();
     let dayTasks = getTasksForDate(selectedDate).filter(t => t.startTime);
     if (categoryFilter !== 'all') {
       dayTasks = dayTasks.filter(t => t.category === categoryFilter);
@@ -891,7 +947,7 @@
       ...dayTasks
     ];
 
-    const laidOut = U.layoutTimelineBlocks(segments);
+    const laidOut = U.layoutTimelineBlocks(segments, hourHeight);
     const isDark = state.settings.theme === 'dark';
 
     const html = laidOut.map(item => {
@@ -901,7 +957,7 @@
       const clampedStart = Math.max(U.TIMELINE_START_HOUR * 60, startMins);
       const clampedEnd = Math.max(clampedStart + 5, Math.min(U.TIMELINE_END_HOUR * 60, endMins));
       const top = minsToTopPx(clampedStart);
-      const height = Math.max(24, ((clampedEnd - clampedStart) / 60) * U.HOUR_HEIGHT - 2);
+      const height = Math.max(U.MIN_BLOCK_PX, ((clampedEnd - clampedStart) / 60) * hourHeight - 3);
 
       const widthPct = 100 / colCount;
       const leftPct = col * widthPct;
@@ -914,6 +970,7 @@
 
       const blockClasses = ['time-block'];
       if (task.completed) blockClasses.push('is-done');
+      if (compact) blockClasses.push('is-compact');
       if (isOvernightHead) blockClasses.push('is-overnight-head');
       if (isContinuation) blockClasses.push('is-overnight-cont');
 
@@ -929,8 +986,8 @@
           style="
             top:${top}px;
             height:${height}px;
-            left:calc(${leftPct}% + 2px);
-            width:calc(${widthPct}% - 4px);
+            left:calc(${leftPct}% + 3px);
+            width:calc(${widthPct}% - 6px);
             background:${bgTint};
             border-color:${borderTint};
             border-left-color:${cat.color};
@@ -953,6 +1010,7 @@
               ` : '<span title="Tiếp nối từ hôm qua">🌙</span>'}
               ${task.highlight ? '<span class="block-mit-star" title="Việc trọng tâm">★</span>' : ''}
               <span class="block-title">${U.escapeHtml(task.title)}</span>
+              ${compact ? `<span class="block-inline-meta">${task.startTime} • ${U.formatDurationCompact(task.duration)}</span>` : ''}
             </div>
             ${!isContinuation ? `
               <div class="block-actions">
@@ -1659,7 +1717,7 @@
 
       els.dropGhost.hidden = false;
       els.dropGhost.style.top = `${minsToTopPx(snappedMins)}px`;
-      els.dropGhost.style.height = `${U.HOUR_HEIGHT}px`;
+      els.dropGhost.style.height = `${getHourHeight()}px`;
       els.dropGhostTime.textContent = U.minutesToTime(snappedMins);
     });
 
@@ -1700,7 +1758,7 @@
   function startBlockMoveOrClick(e, blockEl, task) {
     const startY = e.clientY;
     const origTop = parseFloat(blockEl.style.top) || 0;
-    const blockHeight = parseFloat(blockEl.style.height) || U.HOUR_HEIGHT;
+    const blockHeight = parseFloat(blockEl.style.height) || getHourHeight();
     const origStartMins = U.timeToMinutes(task.startTime) || 9 * 60;
     let moved = false;
     let newMins = origStartMins;
@@ -1772,12 +1830,13 @@
     blockEl.classList.add('is-dragging');
 
     const onPointerMove = (ev) => {
+      const hourHeight = getHourHeight();
       const dy = ev.clientY - startY;
-      const deltaMins = (dy / U.HOUR_HEIGHT) * 60;
+      const deltaMins = (dy / hourHeight) * 60;
       const maxDur = 720;
       newDuration = Math.max(5, Math.min(maxDur, U.snapToStep(origDuration + deltaMins, 5)));
       const visualDur = Math.min(newDuration, U.TIMELINE_END_HOUR * 60 - startMins);
-      const newHeight = Math.max(24, (visualDur / 60) * U.HOUR_HEIGHT - 2);
+      const newHeight = Math.max(U.MIN_BLOCK_PX, (visualDur / 60) * hourHeight - 3);
       blockEl.style.height = `${newHeight}px`;
 
       const metaEl = blockEl.querySelector('.block-meta');
@@ -2312,6 +2371,7 @@
       cloudStatus.lastSyncedAt = Date.now();
       applyTheme();
       applySoundIcon();
+      applyTimelineZoomUI();
       renderAll();
       renderSyncModalSummary();
       showToast('Đã tải toàn bộ dữ liệu 365 ngày từ Cloud Vercel về máy!', { undo: true });
@@ -2721,6 +2781,7 @@
         persist();
         applyTheme();
         applySoundIcon();
+        applyTimelineZoomUI();
         renderAll();
         const stats = S.computeStorageStats(state);
         showToast(`Đã khôi phục ${stats.totalTasks} công việc (${stats.totalDaysWithTasks} ngày)!`, { undo: true });
@@ -2818,6 +2879,9 @@
     els.topbarSleepBtn.addEventListener('click', openSleepModal);
     els.topbarPropagateBtn.addEventListener('click', openPropagateModal);
     els.newTaskBtn.addEventListener('click', () => openTaskModal());
+
+    els.timelineZoomOutBtn.addEventListener('click', () => stepTimelineZoom(-1));
+    els.timelineZoomInBtn.addEventListener('click', () => stepTimelineZoom(1));
 
     els.scrollToNowBtn.addEventListener('click', () => {
       if (selectedDate !== U.getTodayKey()) {
@@ -3121,13 +3185,13 @@
   // =========================================================================
   async function init() {
     populateCategorySelect();
-    buildTimelineGridOnce();
     setupTimelineInteractions();
     bindEvents();
 
     state = await S.loadStateAsync();
     applyTheme();
     applySoundIcon();
+    applyTimelineZoomUI();
     renderAll();
     renderPomoDisplay();
 
@@ -3155,6 +3219,7 @@
           await S.saveStateAsync(state);
           applyTheme();
           applySoundIcon();
+          applyTimelineZoomUI();
           renderAll();
           showToast('Đã tự động đồng bộ bản lịch mới nhất từ Cloud Vercel.');
         }
