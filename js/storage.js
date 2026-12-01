@@ -425,7 +425,7 @@
         autoSync: true,
         sleepTargetHours: 8,
         defaultBedtime: '23:00',
-        timelineHourHeight: 104,
+        timelineHourHeight: 288,
         ntfy: createDefaultNtfySettings()
       }
     };
@@ -497,9 +497,9 @@
         defaultBedtime: (typeof obj.settings?.defaultBedtime === 'string' && /^\d{2}:\d{2}$/.test(obj.settings.defaultBedtime))
           ? obj.settings.defaultBedtime
           : '23:00',
-        timelineHourHeight: [72, 104, 160, 240].includes(Number(obj.settings?.timelineHourHeight))
+        timelineHourHeight: [120, 192, 288, 360].includes(Number(obj.settings?.timelineHourHeight))
           ? Number(obj.settings.timelineHourHeight)
-          : 104,
+          : 288,
         ntfy: sanitizeNtfySettings(obj.settings?.ntfy)
       }
     };

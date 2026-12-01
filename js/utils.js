@@ -15,8 +15,8 @@
 
   const TIMELINE_START_HOUR = 0;  // 00:00 (full 24-hour support)
   const TIMELINE_END_HOUR = 24;   // 24:00 (end of day)
-  const HOUR_HEIGHT = 104;        // default px per hour (spacious)
-  const MIN_BLOCK_PX = 26;        // minimum readable height for 5-10 min blocks
+  const HOUR_HEIGHT = 288;        // default: 12 slots x 24px (each 5-min slot = 24px)
+  const MIN_BLOCK_PX = 21;        // fits inside 1 five-minute slot (24px - 3px gap)
 
   function pad2(n) {
     return String(n).padStart(2, '0');

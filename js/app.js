@@ -35,12 +35,12 @@
   };
   let cloudSyncTimer = null;
 
-  // Timeline spacing / zoom presets (px per hour)
+  // Timeline spacing / zoom presets (all divisible by 12 five-minute slots per hour)
   const TIMELINE_ZOOM_LEVELS = [
-    { px: 72, label: 'Gọn' },
-    { px: 104, label: 'Thoáng' },
-    { px: 160, label: 'Rộng' },
-    { px: 240, label: 'Chi tiết' }
+    { px: 120, label: 'Gọn' },
+    { px: 192, label: 'Vừa' },
+    { px: 288, label: '12 ô' },
+    { px: 360, label: 'Rộng' }
   ];
 
   // Pomodoro runtime state
@@ -880,7 +880,7 @@
     const px = getHourHeight();
     document.documentElement.style.setProperty('--hour-height', `${px}px`);
     const idx = TIMELINE_ZOOM_LEVELS.findIndex(z => z.px === px);
-    const cur = TIMELINE_ZOOM_LEVELS[idx] || TIMELINE_ZOOM_LEVELS[1];
+    const cur = TIMELINE_ZOOM_LEVELS[idx] || TIMELINE_ZOOM_LEVELS[2];
     els.timelineZoomLabel.textContent = cur.label;
     els.timelineZoomOutBtn.disabled = idx <= 0;
     els.timelineZoomInBtn.disabled = idx >= TIMELINE_ZOOM_LEVELS.length - 1;
@@ -890,7 +890,7 @@
   function stepTimelineZoom(delta) {
     const curPx = getHourHeight();
     const curIdx = TIMELINE_ZOOM_LEVELS.findIndex(z => z.px === curPx);
-    const nextIdx = Math.max(0, Math.min(TIMELINE_ZOOM_LEVELS.length - 1, (curIdx === -1 ? 1 : curIdx) + delta));
+    const nextIdx = Math.max(0, Math.min(TIMELINE_ZOOM_LEVELS.length - 1, (curIdx === -1 ? 2 : curIdx) + delta));
     const nextPx = TIMELINE_ZOOM_LEVELS[nextIdx].px;
     if (nextPx === curPx) return;
 
@@ -912,17 +912,23 @@
     const px = getHourHeight();
     const totalHours = U.TIMELINE_END_HOUR - U.TIMELINE_START_HOUR;
     els.timelineCanvas.style.height = `${totalHours * px}px`;
-    const showQuarters = px >= 104;
-    const showHalfLabel = px >= 160;
+    const show12Slots = px >= 192;
+    const showHalfLabel = px >= 192;
+    const showQuarterLabels = px >= 288;
 
     const html = [];
     for (let h = U.TIMELINE_START_HOUR; h < U.TIMELINE_END_HOUR; h++) {
+      const hh = U.pad2(h);
       html.push(`
-        <div class="hour-row" data-hour="${h}">
-          <span class="hour-label">${U.pad2(h)}:00</span>
-          ${showHalfLabel ? `<span class="half-hour-label">${U.pad2(h)}:30</span>` : ''}
-          ${showQuarters ? '<span class="quarter-line q1"></span><span class="quarter-line q3"></span>' : ''}
-          <span class="hour-add-hint">+ Nhấp để thêm lịch lúc ${U.pad2(h)}:00</span>
+        <div class="hour-row ${show12Slots ? 'has-12-slots' : ''}" data-hour="${h}">
+          ${show12Slots ? '<span class="hour-slots-bg"></span>' : ''}
+          <span class="hour-label">${hh}:00</span>
+          ${showQuarterLabels ? `<span class="sub-time-label t-15">${hh}:15</span>` : ''}
+          ${showHalfLabel ? `<span class="sub-time-label t-30">${hh}:30</span>` : ''}
+          ${showQuarterLabels ? `<span class="sub-time-label t-45">${hh}:45</span>` : ''}
+          <span class="quarter-line q1"></span>
+          <span class="quarter-line q3"></span>
+          <span class="hour-add-hint">+ Nhấp để thêm lịch</span>
         </div>
       `);
     }
@@ -938,7 +944,7 @@
     const px = getHourHeight();
     const startBase = U.TIMELINE_START_HOUR * 60;
     const rawMins = startBase + (yPx / px) * 60;
-    const step = px >= 160 ? 5 : 15;
+    const step = px >= 192 ? 5 : 15;
     const snapped = U.snapToStep(rawMins, step);
     return Math.max(startBase, Math.min(U.TIMELINE_END_HOUR * 60 - 5, snapped));
   }
@@ -1031,7 +1037,7 @@
               ` : '<span title="Tiếp nối từ hôm qua">🌙</span>'}
               ${task.highlight ? '<span class="block-mit-star" title="Việc trọng tâm">★</span>' : ''}
               <span class="block-title">${U.escapeHtml(task.title)}</span>
-              ${compact ? `<span class="block-inline-meta">${task.startTime} • ${U.formatDurationCompact(task.duration)}</span>` : ''}
+              ${compact ? `<span class="block-inline-meta">${timeRange} • ${U.formatDurationCompact(task.duration)}</span>` : ''}
             </div>
             ${!isContinuation ? `
               <div class="block-actions">
@@ -1072,9 +1078,10 @@
     const now = new Date();
     const isToday = selectedDate === U.getTodayKey();
     const nowMins = now.getHours() * 60 + now.getMinutes();
-    let targetMins = 6 * 60 + 30;
+    const leadOffset = getHourHeight() >= 240 ? 40 : 90;
+    let targetMins = 6 * 60 + 45;
     if (forceNow || (isToday && nowMins >= 6 * 60)) {
-      targetMins = Math.max(0, nowMins - 90);
+      targetMins = Math.max(0, nowMins - leadOffset);
     }
     const topPx = minsToTopPx(targetMins);
     els.timelineScroll.scrollTo({ top: Math.max(0, topPx), behavior: 'smooth' });
@@ -1675,8 +1682,11 @@
       if (!row) return;
       const hour = Number(row.dataset.hour);
       const rect = row.getBoundingClientRect();
-      const clickOffset = e.clientY - rect.top;
-      const mins = clickOffset >= rect.height / 2 ? 30 : 0;
+      const clickOffset = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
+      const slotStep = getHourHeight() >= 192 ? 5 : 15;
+      const slotsPerHour = 60 / slotStep;
+      const slotIdx = Math.min(slotsPerHour - 1, Math.floor((clickOffset / rect.height) * slotsPerHour));
+      const mins = slotIdx * slotStep;
       const startTime = `${U.pad2(hour)}:${U.pad2(mins)}`;
       openTaskModal({ defaultStartTime: startTime });
     });
