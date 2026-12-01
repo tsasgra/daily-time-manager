@@ -1,0 +1,2801 @@
+(function (global) {
+  'use strict';
+
+  const U = global.NhipNgayUtils;
+  const S = global.NhipNgayStorage;
+
+  // =========================================================================
+  // APPLICATION STATE
+  // =========================================================================
+  let state = null;
+  let selectedDate = U.getTodayKey();
+  const initialDateObj = U.parseDateKey(selectedDate);
+  let calViewYear = initialDateObj.getFullYear();
+  let calViewMonth = initialDateObj.getMonth();
+
+  let categoryFilter = 'all';
+  let statusFilter = 'all';
+  let searchQuery = '';
+  let sortBy = 'time';
+
+  // Smart Proposal & Undo runtime state
+  let activeProposal = null;
+  let proposalAutoHideTimer = null;
+  let proposalHovered = false;
+  let lastUndoSnapshot = null;
+
+  // Cloud Sync runtime state
+  const cloudStatus = {
+    checked: false,
+    available: false,
+    cloudConfigured: false,
+    provider: 'none',
+    state: 'local', // 'local' | 'syncing' | 'synced' | 'error'
+    lastSyncedAt: null
+  };
+  let cloudSyncTimer = null;
+
+  // Pomodoro runtime state
+  const POMO_CIRCUMFERENCE = 2 * Math.PI * 62; // ~389.56
+  const DAILY_RING_CIRCUMFERENCE = 2 * Math.PI * 31; // ~194.78
+  const pomo = {
+    mode: 'focus',
+    totalSeconds: 25 * 60,
+    remainingSeconds: 25 * 60,
+    running: false,
+    intervalId: null,
+    linkedTaskId: ''
+  };
+
+  let noteDebounceTimer = null;
+
+  // =========================================================================
+  // DOM REFERENCES
+  // =========================================================================
+  const $ = (id) => document.getElementById(id);
+
+  const els = {
+    sidebar: $('sidebar'),
+    sidebarBackdrop: $('sidebarBackdrop'),
+    openSidebarBtn: $('openSidebarBtn'),
+    closeSidebarBtn: $('closeSidebarBtn'),
+
+    miniCalMonthLabel: $('miniCalMonthLabel'),
+    miniCalGrid: $('miniCalGrid'),
+    prevMonthBtn: $('prevMonthBtn'),
+    nextMonthBtn: $('nextMonthBtn'),
+
+    dailyRingFill: $('dailyRingFill'),
+    dailyPercentLabel: $('dailyPercentLabel'),
+    completedCountLabel: $('completedCountLabel'),
+    plannedHoursLabel: $('plannedHoursLabel'),
+    focusedMinutesLabel: $('focusedMinutesLabel'),
+
+    categoryFilterList: $('categoryFilterList'),
+    openYearMapBtn: $('openYearMapBtn'),
+    yearProgressPill: $('yearProgressPill'),
+    openPropagateBtn: $('openPropagateBtn'),
+    openTemplatesBtn: $('openTemplatesBtn'),
+    rolloverBtn: $('rolloverBtn'),
+    openAnalyticsBtn: $('openAnalyticsBtn'),
+    openSyncModalBtn: $('openSyncModalBtn'),
+    sidebarSyncDot: $('sidebarSyncDot'),
+    sidebarSyncLabel: $('sidebarSyncLabel'),
+    exportDataBtn: $('exportDataBtn'),
+    importDataBtn: $('importDataBtn'),
+    importFileInput: $('importFileInput'),
+
+    currentDateTitle: $('currentDateTitle'),
+    todayBadge: $('todayBadge'),
+    dateSubtitle: $('dateSubtitle'),
+    prevDayBtn: $('prevDayBtn'),
+    goTodayBtn: $('goTodayBtn'),
+    nextDayBtn: $('nextDayBtn'),
+    soundToggleBtn: $('soundToggleBtn'),
+    themeToggleBtn: $('themeToggleBtn'),
+    topbarPropagateBtn: $('topbarPropagateBtn'),
+    newTaskBtn: $('newTaskBtn'),
+
+    weekStrip: $('weekStrip'),
+
+    liveClock: $('liveClock'),
+    scrollToNowBtn: $('scrollToNowBtn'),
+    timelineScroll: $('timelineScroll'),
+    timelineCanvas: $('timelineCanvas'),
+    timelineHours: $('timelineHours'),
+    timelineBlocksLayer: $('timelineBlocksLayer'),
+    nowIndicator: $('nowIndicator'),
+    dropGhost: $('dropGhost'),
+    dropGhostTime: $('dropGhostTime'),
+
+    taskTotalBadge: $('taskTotalBadge'),
+    taskStatusFilter: $('taskStatusFilter'),
+    quickAddForm: $('quickAddForm'),
+    quickAddInput: $('quickAddInput'),
+    taskSearchInput: $('taskSearchInput'),
+    taskSortSelect: $('taskSortSelect'),
+    taskListContainer: $('taskListContainer'),
+    catBarTotalText: $('catBarTotalText'),
+    dailyCategoryBar: $('dailyCategoryBar'),
+    dailyCategoryLegend: $('dailyCategoryLegend'),
+
+    pomoSessionCount: $('pomoSessionCount'),
+    pomoRingFill: $('pomoRingFill'),
+    pomoTimeDisplay: $('pomoTimeDisplay'),
+    pomoStatusText: $('pomoStatusText'),
+    pomoTaskSelect: $('pomoTaskSelect'),
+    pomoStartPauseBtn: $('pomoStartPauseBtn'),
+    pomoResetBtn: $('pomoResetBtn'),
+
+    noteSaveIndicator: $('noteSaveIndicator'),
+    moodButtons: $('moodButtons'),
+    dailyIntentionInput: $('dailyIntentionInput'),
+    dailyReflectionInput: $('dailyReflectionInput'),
+
+    // Task Modal
+    taskModalOverlay: $('taskModalOverlay'),
+    taskModalTitle: $('taskModalTitle'),
+    closeTaskModalBtn: $('closeTaskModalBtn'),
+    cancelTaskModalBtn: $('cancelTaskModalBtn'),
+    deleteTaskBtn: $('deleteTaskBtn'),
+    taskForm: $('taskForm'),
+    taskIdInput: $('taskIdInput'),
+    taskTitleInput: $('taskTitleInput'),
+    taskDateInput: $('taskDateInput'),
+    taskCategoryInput: $('taskCategoryInput'),
+    taskScheduledCheck: $('taskScheduledCheck'),
+    timeFieldsRow: $('timeFieldsRow'),
+    taskStartInput: $('taskStartInput'),
+    taskDurationInput: $('taskDurationInput'),
+    taskPriorityInput: $('taskPriorityInput'),
+    taskHighlightInput: $('taskHighlightInput'),
+    taskNotesInput: $('taskNotesInput'),
+    taskScopeSelect: $('taskScopeSelect'),
+    taskScopeHint: $('taskScopeHint'),
+
+    // Templates Modal
+    templatesModalOverlay: $('templatesModalOverlay'),
+    closeTemplatesModalBtn: $('closeTemplatesModalBtn'),
+    templateTargetDate: $('templateTargetDate'),
+    templateGrid: $('templateGrid'),
+    copyYesterdayScheduleBtn: $('copyYesterdayScheduleBtn'),
+    clearDayTasksBtn: $('clearDayTasksBtn'),
+
+    // Analytics Modal
+    analyticsModalOverlay: $('analyticsModalOverlay'),
+    closeAnalyticsModalBtn: $('closeAnalyticsModalBtn'),
+    analyticsContent: $('analyticsContent'),
+
+    // Propagate Full Day Modal
+    propagateModalOverlay: $('propagateModalOverlay'),
+    closePropagateModalBtn: $('closePropagateModalBtn'),
+    cancelPropagateModalBtn: $('cancelPropagateModalBtn'),
+    propagateForm: $('propagateForm'),
+    propagateSourceDateLabel: $('propagateSourceDateLabel'),
+    propagateSourceCountLabel: $('propagateSourceCountLabel'),
+    propagateScopeSelect: $('propagateScopeSelect'),
+    propagateEndDateInput: $('propagateEndDateInput'),
+    propagatePreviewBox: $('propagatePreviewBox'),
+    confirmPropagateBtn: $('confirmPropagateBtn'),
+
+    // 365-Day Year Overview Modal
+    yearMapModalOverlay: $('yearMapModalOverlay'),
+    closeYearMapModalBtn: $('closeYearMapModalBtn'),
+    cycleStartDateInput: $('cycleStartDateInput'),
+    fillYearFromCurrentBtn: $('fillYearFromCurrentBtn'),
+    yearKpiGrid: $('yearKpiGrid'),
+    yearMonthsGrid: $('yearMonthsGrid'),
+
+    // Storage & Vercel Cloud Sync Modal
+    syncModalOverlay: $('syncModalOverlay'),
+    closeSyncModalBtn: $('closeSyncModalBtn'),
+    syncStatusSummary: $('syncStatusSummary'),
+    syncKeyInput: $('syncKeyInput'),
+    autoSyncCheck: $('autoSyncCheck'),
+    saveSyncKeyBtn: $('saveSyncKeyBtn'),
+    cloudPushBtn: $('cloudPushBtn'),
+    cloudPullBtn: $('cloudPullBtn'),
+    vercelSetupGuide: $('vercelSetupGuide'),
+
+    // Floating Smart Proposal Banner
+    proposalBanner: $('proposalBanner'),
+    proposalText: $('proposalText'),
+    proposalApplyAllBtn: $('proposalApplyAllBtn'),
+    proposalApplyWeekdayBtn: $('proposalApplyWeekdayBtn'),
+    proposalOpenFullDayBtn: $('proposalOpenFullDayBtn'),
+    proposalDismissBtn: $('proposalDismissBtn'),
+
+    toastContainer: $('toastContainer')
+  };
+
+  // =========================================================================
+  // PERSISTENCE, UNDO & CLOUD SYNC SCHEDULING
+  // =========================================================================
+  function persist(skipAutoCloud) {
+    if (!state) return;
+    S.saveStateAsync(state);
+    updateYearProgressPill();
+    if (!skipAutoCloud && cloudStatus.cloudConfigured && state.settings.syncKey && state.settings.autoSync) {
+      scheduleCloudPush();
+    }
+  }
+
+  function pushUndoSnapshot() {
+    lastUndoSnapshot = U.deepClone(state.tasksByDate);
+  }
+
+  function performUndo() {
+    if (!lastUndoSnapshot) return;
+    state.tasksByDate = U.deepClone(lastUndoSnapshot);
+    lastUndoSnapshot = null;
+    persist();
+    renderAll();
+    showToast('Đã hoàn tác thay đổi hàng loạt thành công.');
+  }
+
+  function showToast(message, options) {
+    const opts = options || {};
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+
+    const span = document.createElement('span');
+    span.textContent = message;
+    toast.appendChild(span);
+
+    if (opts.undo && lastUndoSnapshot) {
+      const undoBtn = document.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.className = 'toast-undo-btn';
+      undoBtn.textContent = 'Hoàn tác';
+      undoBtn.addEventListener('click', () => {
+        toast.remove();
+        performUndo();
+      });
+      toast.appendChild(undoBtn);
+    }
+
+    els.toastContainer.appendChild(toast);
+    const duration = opts.undo ? 6500 : 2800;
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(6px)';
+      toast.style.transition = 'opacity 0.2s, transform 0.2s';
+      setTimeout(() => toast.remove(), 220);
+    }, duration);
+  }
+
+  function scheduleCloudPush() {
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    cloudStatus.state = 'syncing';
+    renderSyncBadge();
+    cloudSyncTimer = setTimeout(async () => {
+      try {
+        await S.pushToCloud(state, state.settings.syncKey);
+        cloudStatus.state = 'synced';
+        cloudStatus.lastSyncedAt = Date.now();
+      } catch (_) {
+        cloudStatus.state = 'error';
+      }
+      renderSyncBadge();
+    }, 1500);
+  }
+
+  function renderSyncBadge() {
+    if (!state) return;
+    els.sidebarSyncDot.className = 'sync-dot';
+    if (cloudStatus.cloudConfigured && state.settings.syncKey) {
+      if (cloudStatus.state === 'syncing') {
+        els.sidebarSyncDot.classList.add('syncing');
+        els.sidebarSyncLabel.textContent = 'Đang đồng bộ Cloud...';
+      } else if (cloudStatus.state === 'error') {
+        els.sidebarSyncDot.classList.add('error');
+        els.sidebarSyncLabel.textContent = 'Lỗi đồng bộ Cloud';
+      } else {
+        els.sidebarSyncDot.classList.add('synced');
+        els.sidebarSyncLabel.textContent = 'Cloud Vercel đã bật';
+      }
+    } else {
+      const modeLabel = S.getStorageEngineMode() === 'indexeddb' ? 'IndexedDB' : 'Local';
+      els.sidebarSyncLabel.textContent = `Lưu 365 ngày (${modeLabel})`;
+    }
+  }
+
+  function updateYearProgressPill() {
+    if (!state) return;
+    const stats = S.computeStorageStats(state);
+    els.yearProgressPill.textContent = `${stats.plannedDaysInCycle}/${stats.daysCount}`;
+  }
+
+  // =========================================================================
+  // DATA ACCESS HELPERS
+  // =========================================================================
+  function getTasksForDate(dateKey) {
+    return S.getTasksForDate(state, dateKey);
+  }
+
+  function findTaskById(taskId) {
+    // Hot path: check selectedDate first
+    const curList = getTasksForDate(selectedDate);
+    const inCur = curList.find(t => t.id === taskId);
+    if (inCur) return { task: inCur, dateKey: selectedDate };
+
+    for (const [dateKey, list] of Object.entries(state.tasksByDate)) {
+      const found = list.find(t => t.id === taskId);
+      if (found) return { task: found, dateKey };
+    }
+    return null;
+  }
+
+  function getCategory(catId) {
+    return S.CATEGORY_MAP[catId] || S.CATEGORIES[0];
+  }
+
+  function getPriorityWeight(p) {
+    if (p === 'high') return 0;
+    if (p === 'medium') return 1;
+    return 2;
+  }
+
+  function getPriorityLabel(p) {
+    if (p === 'high') return 'Ưu tiên cao';
+    if (p === 'medium') return 'Trung bình';
+    return 'Ưu tiên thấp';
+  }
+
+  function applyTheme() {
+    const isDark = state.settings.theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    els.themeToggleBtn.querySelector('.icon-sun').hidden = isDark;
+    els.themeToggleBtn.querySelector('.icon-moon').hidden = !isDark;
+  }
+
+  function applySoundIcon() {
+    const on = state.settings.soundEnabled !== false;
+    els.soundToggleBtn.querySelector('.icon-sound-on').hidden = !on;
+    els.soundToggleBtn.querySelector('.icon-sound-off').hidden = on;
+    els.soundToggleBtn.classList.toggle('muted', !on);
+  }
+
+  function populateCategorySelect() {
+    els.taskCategoryInput.innerHTML = S.CATEGORIES.map(
+      c => `<option value="${c.id}">${U.escapeHtml(c.name)}</option>`
+    ).join('');
+  }
+
+  // =========================================================================
+  // PROPAGATION ENGINE (APPLY 1 DAY'S EDITS TO FOLLOWING DAYS IN 365-DAY CYCLE)
+  // =========================================================================
+  function getFutureDatesForScope(sourceDate, scope, customEndDate) {
+    const nextDay = U.addDays(sourceDate, 1);
+    let endDate = customEndDate || S.getPropagationEndDate(state, sourceDate);
+
+    if (scope === 'next-7') {
+      endDate = U.addDays(sourceDate, 7);
+    } else if (scope === 'next-30') {
+      endDate = U.addDays(sourceDate, 30);
+    }
+
+    if (nextDay > endDate) return [];
+
+    const sourceDow = U.parseDateKey(sourceDate).getDay();
+    const allDates = U.getDateRange(nextDay, endDate, null);
+
+    if (scope === 'same-weekday') {
+      return allDates.filter(d => U.parseDateKey(d).getDay() === sourceDow);
+    }
+    if (scope === 'weekdays') {
+      return allDates.filter(d => {
+        const dow = U.parseDateKey(d).getDay();
+        return dow >= 1 && dow <= 5;
+      });
+    }
+    if (scope === 'weekends') {
+      return allDates.filter(d => {
+        const dow = U.parseDateKey(d).getDay();
+        return dow === 0 || dow === 6;
+      });
+    }
+    return allDates;
+  }
+
+  /**
+   * Propagate a single created/edited/moved/resized task to target future dates.
+   * Matches by seriesId first, then by previous title so renamed series still update cleanly.
+   */
+  function propagateTaskUpsert(sourceTask, matchInfo, scope, customEndDate, skipUndo) {
+    const targetDates = getFutureDatesForScope(sourceTask.date, scope, customEndDate);
+    if (targetDates.length === 0) return 0;
+
+    if (!skipUndo) {
+      pushUndoSnapshot();
+    }
+
+    if (!sourceTask.seriesId) {
+      sourceTask.seriesId = U.generateId('s');
+    }
+
+    const matchSeriesId = (matchInfo && matchInfo.seriesId) || sourceTask.seriesId;
+    const matchTitleLower = ((matchInfo && matchInfo.title) || sourceTask.title).trim().toLowerCase();
+
+    targetDates.forEach(dateKey => {
+      const list = state.tasksByDate[dateKey] ? [...state.tasksByDate[dateKey]] : [];
+      const existingIdx = list.findIndex(t =>
+        (matchSeriesId && t.seriesId === matchSeriesId) ||
+        t.title.trim().toLowerCase() === matchTitleLower
+      );
+
+      if (existingIdx !== -1) {
+        const existing = list[existingIdx];
+        list[existingIdx] = {
+          ...existing,
+          seriesId: sourceTask.seriesId,
+          title: sourceTask.title,
+          category: sourceTask.category,
+          startTime: sourceTask.startTime,
+          duration: sourceTask.duration,
+          priority: sourceTask.priority,
+          highlight: sourceTask.highlight,
+          notes: sourceTask.notes
+        };
+      } else {
+        list.push({
+          id: U.generateId('t'),
+          seriesId: sourceTask.seriesId,
+          date: dateKey,
+          title: sourceTask.title,
+          category: sourceTask.category,
+          startTime: sourceTask.startTime,
+          duration: sourceTask.duration,
+          priority: sourceTask.priority,
+          completed: false,
+          highlight: sourceTask.highlight,
+          notes: sourceTask.notes,
+          createdAt: Date.now()
+        });
+      }
+
+      S.setTasksForDate(state, dateKey, list);
+    });
+
+    persist();
+    return targetDates.length;
+  }
+
+  /** Propagate a single task deletion to matching tasks on future dates */
+  function propagateTaskDelete(deletedTask, scope, customEndDate) {
+    const targetDates = getFutureDatesForScope(deletedTask.date, scope, customEndDate);
+    if (targetDates.length === 0) return { daysTouched: 0, removedCount: 0 };
+
+    pushUndoSnapshot();
+
+    const matchSeriesId = deletedTask.seriesId;
+    const matchTitleLower = deletedTask.title.trim().toLowerCase();
+    let daysTouched = 0;
+    let removedCount = 0;
+
+    targetDates.forEach(dateKey => {
+      const list = state.tasksByDate[dateKey];
+      if (!list || list.length === 0) return;
+
+      const filtered = list.filter(t => {
+        const isMatch = (matchSeriesId && t.seriesId === matchSeriesId) ||
+          t.title.trim().toLowerCase() === matchTitleLower;
+        if (isMatch) removedCount++;
+        return !isMatch;
+      });
+
+      if (filtered.length !== list.length) {
+        daysTouched++;
+        S.setTasksForDate(state, dateKey, filtered);
+      }
+    });
+
+    persist();
+    return { daysTouched, removedCount };
+  }
+
+  /** Propagate ALL tasks of sourceDate to future dates ('overwrite' or 'smart-merge') */
+  function propagateFullDaySchedule(sourceDate, scope, endDate, mode) {
+    const sourceTasks = getTasksForDate(sourceDate);
+    const targetDates = getFutureDatesForScope(sourceDate, scope, endDate);
+    if (targetDates.length === 0) return 0;
+
+    pushUndoSnapshot();
+
+    // Ensure every source task has a seriesId so subsequent single-task edits stay linked
+    sourceTasks.forEach(t => {
+      if (!t.seriesId) t.seriesId = U.generateId('s');
+    });
+
+    targetDates.forEach(dateKey => {
+      if (mode === 'overwrite') {
+        const cloned = sourceTasks.map(t => ({
+          id: U.generateId('t'),
+          seriesId: t.seriesId,
+          date: dateKey,
+          title: t.title,
+          category: t.category,
+          startTime: t.startTime,
+          duration: t.duration,
+          priority: t.priority,
+          completed: false,
+          highlight: t.highlight,
+          notes: t.notes,
+          createdAt: t.createdAt
+        }));
+        S.setTasksForDate(state, dateKey, cloned);
+      } else {
+        // Smart merge: update matching series/title, add missing, preserve unique tasks on targetDate
+        const list = state.tasksByDate[dateKey] ? [...state.tasksByDate[dateKey]] : [];
+        sourceTasks.forEach(src => {
+          const titleLower = src.title.trim().toLowerCase();
+          const idx = list.findIndex(t =>
+            (src.seriesId && t.seriesId === src.seriesId) ||
+            t.title.trim().toLowerCase() === titleLower
+          );
+          if (idx !== -1) {
+            list[idx] = {
+              ...list[idx],
+              seriesId: src.seriesId,
+              title: src.title,
+              category: src.category,
+              startTime: src.startTime,
+              duration: src.duration,
+              priority: src.priority,
+              highlight: src.highlight,
+              notes: src.notes
+            };
+          } else {
+            list.push({
+              id: U.generateId('t'),
+              seriesId: src.seriesId,
+              date: dateKey,
+              title: src.title,
+              category: src.category,
+              startTime: src.startTime,
+              duration: src.duration,
+              priority: src.priority,
+              completed: false,
+              highlight: src.highlight,
+              notes: src.notes,
+              createdAt: Date.now()
+            });
+          }
+        });
+        S.setTasksForDate(state, dateKey, list);
+      }
+    });
+
+    persist();
+    return targetDates.length;
+  }
+
+  // =========================================================================
+  // FLOATING SMART PROPOSAL BANNER (Triggered after editing 1 day)
+  // =========================================================================
+  function showProposalBanner(proposal) {
+    activeProposal = proposal;
+    const allFollowingCount = getFutureDatesForScope(proposal.date, 'all-following').length;
+    const sameWeekdayCount = getFutureDatesForScope(proposal.date, 'same-weekday').length;
+    const weekdayName = U.getWeekdayFull(proposal.date);
+
+    els.proposalText.textContent = proposal.message;
+
+    if (proposal.type === 'delete') {
+      els.proposalApplyAllBtn.textContent = `Xóa ở ${allFollowingCount} ngày tiếp theo`;
+      els.proposalApplyWeekdayBtn.textContent = `Xóa các ${weekdayName} tới (${sameWeekdayCount})`;
+    } else {
+      els.proposalApplyAllBtn.textContent = `Áp dụng ${allFollowingCount} ngày tiếp theo`;
+      els.proposalApplyWeekdayBtn.textContent = `Chỉ các ${weekdayName} tới (${sameWeekdayCount})`;
+    }
+
+    els.proposalBanner.hidden = false;
+    resetProposalAutoHide();
+  }
+
+  function hideProposalBanner() {
+    activeProposal = null;
+    els.proposalBanner.hidden = true;
+    if (proposalAutoHideTimer) {
+      clearTimeout(proposalAutoHideTimer);
+      proposalAutoHideTimer = null;
+    }
+  }
+
+  function resetProposalAutoHide() {
+    if (proposalAutoHideTimer) clearTimeout(proposalAutoHideTimer);
+    proposalAutoHideTimer = setTimeout(() => {
+      if (!proposalHovered) hideProposalBanner();
+    }, 15000);
+  }
+
+  function executeProposal(scope) {
+    if (!activeProposal) return;
+    const prop = activeProposal;
+    hideProposalBanner();
+
+    if (prop.type === 'delete') {
+      const { daysTouched, removedCount } = propagateTaskDelete(prop.task, scope);
+      renderAll();
+      if (removedCount > 0) {
+        showToast(`Đã xóa "${prop.task.title}" khỏi ${daysTouched} ngày tiếp theo.`, { undo: true });
+      } else {
+        showToast(`Không tìm thấy "${prop.task.title}" ở các ngày tiếp theo.`);
+      }
+    } else {
+      const count = propagateTaskUpsert(prop.task, prop.prevMatch, scope);
+      renderAll();
+      const scopeLabel = scope === 'same-weekday'
+        ? `${count} ngày ${U.getWeekdayFull(prop.date)} tiếp theo`
+        : `${count} ngày tiếp theo`;
+      showToast(`Đã áp dụng "${prop.task.title}" cho ${scopeLabel}.`, { undo: true });
+    }
+  }
+
+  // =========================================================================
+  // DATE SELECTION
+  // =========================================================================
+  function selectDate(dateKey) {
+    selectedDate = dateKey;
+    const dt = U.parseDateKey(dateKey);
+    calViewYear = dt.getFullYear();
+    calViewMonth = dt.getMonth();
+    closeMobileSidebar();
+    renderAll();
+    if (selectedDate === U.getTodayKey()) {
+      updateNowIndicator();
+    }
+  }
+
+  // =========================================================================
+  // RENDERING: HEADER & WEEK STRIP & MINI CALENDAR
+  // =========================================================================
+  function renderHeader() {
+    const today = U.getTodayKey();
+    els.currentDateTitle.textContent = U.formatFullVietnameseDate(selectedDate);
+    els.todayBadge.hidden = selectedDate !== today;
+
+    const dayTasks = getTasksForDate(selectedDate);
+    const done = dayTasks.filter(t => t.completed).length;
+    const total = dayTasks.length;
+
+    if (total === 0) {
+      els.dateSubtitle.textContent = 'Chưa có công việc nào — thêm việc hoặc chọn mẫu lịch trình để bắt đầu.';
+    } else if (done === total) {
+      els.dateSubtitle.textContent = `Tuyệt vời! Bạn đã hoàn thành toàn bộ ${total} công việc trong ngày.`;
+    } else {
+      const remaining = total - done;
+      els.dateSubtitle.textContent = `Còn ${remaining} công việc chưa xong • Đã hoàn thành ${done}/${total}.`;
+    }
+  }
+
+  function renderWeekStrip() {
+    const weekKeys = U.getWeekDateKeys(selectedDate);
+    const today = U.getTodayKey();
+
+    els.weekStrip.innerHTML = weekKeys.map(key => {
+      const dt = U.parseDateKey(key);
+      const tasks = getTasksForDate(key);
+      const total = tasks.length;
+      const done = tasks.filter(t => t.completed).length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      const classes = ['week-day-pill'];
+      if (key === today) classes.push('is-today');
+      if (key === selectedDate) classes.push('is-selected');
+
+      return `
+        <button class="${classes.join(' ')}" data-date="${key}" type="button">
+          <div class="week-pill-left">
+            <span class="week-pill-dow">${U.getWeekdayShort(key)}</span>
+            <span class="week-pill-date">${U.pad2(dt.getDate())}</span>
+          </div>
+          <div class="week-pill-right">
+            <span class="week-pill-count">${total > 0 ? `${done}/${total}` : '—'}</span>
+            <div class="week-pill-bar">
+              <div class="week-pill-bar-fill" style="width:${pct}%"></div>
+            </div>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderMiniCalendar() {
+    els.miniCalMonthLabel.textContent = U.formatMonthYear(calViewYear, calViewMonth);
+    const firstOfMonth = new Date(calViewYear, calViewMonth, 1);
+    const jsDay = firstOfMonth.getDay();
+    const startOffset = jsDay === 0 ? 6 : jsDay - 1;
+    const startDate = new Date(calViewYear, calViewMonth, 1 - startOffset);
+
+    const today = U.getTodayKey();
+    const cells = [];
+
+    for (let i = 0; i < 42; i++) {
+      const cur = new Date(startDate);
+      cur.setDate(startDate.getDate() + i);
+      const key = U.toDateKey(cur);
+      const inCurrentMonth = cur.getMonth() === calViewMonth;
+      const tasks = getTasksForDate(key);
+      const hasTasks = tasks.length > 0;
+      const allDone = hasTasks && tasks.every(t => t.completed);
+
+      const cls = ['cal-day'];
+      if (!inCurrentMonth) cls.push('other-month');
+      if (key === today) cls.push('is-today');
+      if (key === selectedDate) cls.push('is-selected');
+      if (allDone) cls.push('all-done');
+
+      cells.push(`
+        <button type="button" class="${cls.join(' ')}" data-cal-date="${key}">
+          <span>${cur.getDate()}</span>
+          ${hasTasks ? '<span class="cal-dot"></span>' : ''}
+        </button>
+      `);
+    }
+
+    els.miniCalGrid.innerHTML = cells.join('');
+  }
+
+  // =========================================================================
+  // RENDERING: SIDEBAR METRICS & CATEGORY FILTERS
+  // =========================================================================
+  function renderSidebarMetrics() {
+    const dayTasks = getTasksForDate(selectedDate);
+    const total = dayTasks.length;
+    const done = dayTasks.filter(t => t.completed).length;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+    const scheduledMins = dayTasks
+      .filter(t => t.startTime)
+      .reduce((sum, t) => sum + (Number(t.duration) || 30), 0);
+
+    const meta = S.getDayMeta(state, selectedDate);
+
+    els.dailyPercentLabel.textContent = `${pct}%`;
+    els.completedCountLabel.textContent = `${done} / ${total}`;
+    els.plannedHoursLabel.textContent = scheduledMins > 0 ? U.formatDurationCompact(scheduledMins) : '0p';
+    els.focusedMinutesLabel.textContent = `${meta.focusMinutes || 0} phút`;
+
+    const offset = DAILY_RING_CIRCUMFERENCE * (1 - pct / 100);
+    els.dailyRingFill.style.strokeDasharray = String(DAILY_RING_CIRCUMFERENCE);
+    els.dailyRingFill.style.strokeDashoffset = String(offset);
+    els.dailyRingFill.style.stroke = pct === 100 && total > 0 ? 'var(--success)' : 'var(--accent)';
+
+    const counts = { all: total };
+    S.CATEGORIES.forEach(c => { counts[c.id] = 0; });
+    dayTasks.forEach(t => {
+      if (counts[t.category] != null) counts[t.category]++;
+    });
+
+    const rows = [
+      `<button type="button" class="cat-filter-btn ${categoryFilter === 'all' ? 'active' : ''}" data-cat="all">
+        <span class="cat-filter-left">
+          <span class="cat-swatch" style="background:var(--text-primary)"></span>
+          <span>Tất cả danh mục</span>
+        </span>
+        <span class="cat-count">${counts.all}</span>
+      </button>`
+    ];
+
+    S.CATEGORIES.forEach(c => {
+      rows.push(`
+        <button type="button" class="cat-filter-btn ${categoryFilter === c.id ? 'active' : ''}" data-cat="${c.id}">
+          <span class="cat-filter-left">
+            <span class="cat-swatch" style="background:${c.color}"></span>
+            <span>${U.escapeHtml(c.name)}</span>
+          </span>
+          <span class="cat-count">${counts[c.id]}</span>
+        </button>
+      `);
+    });
+
+    els.categoryFilterList.innerHTML = rows.join('');
+    updateYearProgressPill();
+    renderSyncBadge();
+  }
+
+  // =========================================================================
+  // RENDERING: TIMELINE GRID & BLOCKS
+  // =========================================================================
+  function buildTimelineGridOnce() {
+    const totalHours = U.TIMELINE_END_HOUR - U.TIMELINE_START_HOUR;
+    els.timelineCanvas.style.height = `${totalHours * U.HOUR_HEIGHT}px`;
+
+    const html = [];
+    for (let h = U.TIMELINE_START_HOUR; h < U.TIMELINE_END_HOUR; h++) {
+      html.push(`
+        <div class="hour-row" data-hour="${h}">
+          <span class="hour-label">${U.pad2(h)}:00</span>
+          <span class="hour-add-hint">+ Nhấp để thêm lịch lúc ${U.pad2(h)}:00</span>
+        </div>
+      `);
+    }
+    els.timelineHours.innerHTML = html.join('');
+  }
+
+  function minsToTopPx(mins) {
+    const startBase = U.TIMELINE_START_HOUR * 60;
+    return ((mins - startBase) / 60) * U.HOUR_HEIGHT;
+  }
+
+  function pxToSnappedMins(yPx) {
+    const startBase = U.TIMELINE_START_HOUR * 60;
+    const rawMins = startBase + (yPx / U.HOUR_HEIGHT) * 60;
+    const snapped = U.snapToStep(rawMins, 15);
+    return Math.max(startBase, Math.min(U.TIMELINE_END_HOUR * 60 - 15, snapped));
+  }
+
+  function renderTimelineBlocks() {
+    let dayTasks = getTasksForDate(selectedDate).filter(t => t.startTime);
+    if (categoryFilter !== 'all') {
+      dayTasks = dayTasks.filter(t => t.category === categoryFilter);
+    }
+
+    const laidOut = U.layoutTimelineBlocks(dayTasks);
+    const isDark = state.settings.theme === 'dark';
+
+    const html = laidOut.map(item => {
+      const { task, startMins, endMins, col, colCount } = item;
+      const cat = getCategory(task.category);
+
+      const clampedStart = Math.max(U.TIMELINE_START_HOUR * 60, startMins);
+      const clampedEnd = Math.max(clampedStart + 15, Math.min(U.TIMELINE_END_HOUR * 60, endMins));
+      const top = minsToTopPx(clampedStart);
+      const height = Math.max(24, ((clampedEnd - clampedStart) / 60) * U.HOUR_HEIGHT - 2);
+
+      const widthPct = 100 / colCount;
+      const leftPct = col * widthPct;
+      const bgTint = U.hexToRgba(cat.color, isDark ? 0.2 : 0.11);
+      const borderTint = U.hexToRgba(cat.color, isDark ? 0.45 : 0.28);
+
+      const timeRange = `${task.startTime}–${U.formatEndTime(task.startTime, task.duration)}`;
+      const compact = height < 44;
+      const showNotes = height >= 68 && task.notes && task.notes.trim().length > 0;
+
+      return `
+        <div
+          class="time-block ${task.completed ? 'is-done' : ''}"
+          data-task-id="${task.id}"
+          style="
+            top:${top}px;
+            height:${height}px;
+            left:calc(${leftPct}% + 2px);
+            width:calc(${widthPct}% - 4px);
+            background:${bgTint};
+            border-color:${borderTint};
+            border-left-color:${cat.color};
+            color:${cat.color};
+          "
+        >
+          <div class="block-top">
+            <div class="block-title-wrap">
+              <button
+                type="button"
+                class="block-check ${task.completed ? 'checked' : ''}"
+                data-action="toggle-done"
+                data-task-id="${task.id}"
+                title="${task.completed ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}"
+                style="color:${cat.color}"
+              >
+                ${task.completed ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+              </button>
+              ${task.highlight ? '<span class="block-mit-star" title="Việc trọng tâm">★</span>' : ''}
+              <span class="block-title">${U.escapeHtml(task.title)}</span>
+            </div>
+            <div class="block-actions">
+              <button type="button" class="block-action-btn" data-action="focus-task" data-task-id="${task.id}" title="Tập trung với Pomodoro">⏱</button>
+              <button type="button" class="block-action-btn" data-action="unschedule" data-task-id="${task.id}" title="Bỏ khỏi lịch giờ">↩</button>
+            </div>
+          </div>
+          ${!compact ? `<div class="block-meta"><span>${timeRange}</span><span>•</span><span>${U.formatDurationCompact(task.duration)}</span></div>` : ''}
+          ${showNotes ? `<div class="block-notes-preview">${U.escapeHtml(task.notes)}</div>` : ''}
+          <div class="block-resize-handle" data-resize-id="${task.id}" title="Kéo để thay đổi thời lượng"></div>
+        </div>
+      `;
+    }).join('');
+
+    els.timelineBlocksLayer.innerHTML = html;
+  }
+
+  function updateNowIndicator() {
+    const now = new Date();
+    const clockStr = `${U.pad2(now.getHours())}:${U.pad2(now.getMinutes())}`;
+    els.liveClock.textContent = clockStr;
+
+    const isToday = selectedDate === U.getTodayKey();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const minBound = U.TIMELINE_START_HOUR * 60;
+    const maxBound = U.TIMELINE_END_HOUR * 60;
+
+    if (!isToday || nowMins < minBound || nowMins > maxBound) {
+      els.nowIndicator.hidden = true;
+      return;
+    }
+    els.nowIndicator.hidden = false;
+    els.nowIndicator.style.top = `${minsToTopPx(nowMins)}px`;
+  }
+
+  function scrollToCurrentOrMorning(forceNow) {
+    const now = new Date();
+    const isToday = selectedDate === U.getTodayKey();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    let targetMins = 6 * 60 + 30;
+    if (forceNow || (isToday && nowMins >= 6 * 60)) {
+      targetMins = Math.max(0, nowMins - 90);
+    }
+    const topPx = minsToTopPx(targetMins);
+    els.timelineScroll.scrollTo({ top: Math.max(0, topPx), behavior: 'smooth' });
+  }
+
+  // =========================================================================
+  // RENDERING: TASK LIST & CATEGORY BREAKDOWN BAR
+  // =========================================================================
+  function renderTaskList() {
+    let tasks = [...getTasksForDate(selectedDate)];
+    els.taskTotalBadge.textContent = String(tasks.length);
+
+    if (categoryFilter !== 'all') {
+      tasks = tasks.filter(t => t.category === categoryFilter);
+    }
+    if (statusFilter === 'todo') {
+      tasks = tasks.filter(t => !t.completed);
+    } else if (statusFilter === 'done') {
+      tasks = tasks.filter(t => t.completed);
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      tasks = tasks.filter(t =>
+        t.title.toLowerCase().includes(q) ||
+        (t.notes && t.notes.toLowerCase().includes(q))
+      );
+    }
+
+    const sortFn = (a, b) => {
+      if (sortBy === 'priority') {
+        const diff = getPriorityWeight(a.priority) - getPriorityWeight(b.priority);
+        if (diff !== 0) return diff;
+      } else if (sortBy === 'status') {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      }
+      if (sortBy !== 'time' && a.highlight !== b.highlight) return a.highlight ? -1 : 1;
+      const ta = U.timeToMinutes(a.startTime);
+      const tb = U.timeToMinutes(b.startTime);
+      if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+      if (ta !== null && tb === null) return -1;
+      if (ta === null && tb !== null) return 1;
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    };
+
+    const unscheduled = tasks.filter(t => !t.startTime).sort(sortFn);
+    const scheduled = tasks.filter(t => t.startTime).sort(sortFn);
+
+    if (tasks.length === 0) {
+      els.taskListContainer.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon">📋</div>
+          <strong>Không có công việc nào phù hợp</strong>
+          <p>Nhập công việc mới ở ô phía trên hoặc nhấp trực tiếp vào một khung giờ trên lịch.</p>
+        </div>
+      `;
+    } else {
+      const sections = [];
+
+      if (unscheduled.length > 0) {
+        sections.push(`
+          <div class="task-group">
+            <div class="task-group-header">
+              <span class="task-group-title">Chưa xếp giờ (${unscheduled.length}) • Kéo sang lịch</span>
+            </div>
+            ${unscheduled.map(renderTaskCard).join('')}
+          </div>
+        `);
+      }
+
+      if (scheduled.length > 0) {
+        sections.push(`
+          <div class="task-group">
+            <div class="task-group-header">
+              <span class="task-group-title">Đã xếp khung giờ (${scheduled.length})</span>
+            </div>
+            ${scheduled.map(renderTaskCard).join('')}
+          </div>
+        `);
+      }
+
+      els.taskListContainer.innerHTML = sections.join('');
+    }
+
+    renderDailyCategoryBar();
+    renderPomoTaskOptions();
+  }
+
+  function renderTaskCard(task) {
+    const cat = getCategory(task.category);
+    const timeChip = task.startTime
+      ? `<span class="meta-chip time-chip">${task.startTime}–${U.formatEndTime(task.startTime, task.duration)}</span>`
+      : `<span class="meta-chip unscheduled-chip">Chưa xếp giờ</span>`;
+
+    return `
+      <article
+        class="task-card ${task.completed ? 'is-done' : ''} ${task.highlight ? 'is-mit' : ''}"
+        draggable="true"
+        data-task-id="${task.id}"
+      >
+        <button
+          type="button"
+          class="task-checkbox ${task.completed ? 'checked' : ''}"
+          data-action="toggle-done"
+          data-task-id="${task.id}"
+          aria-label="${task.completed ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}"
+        >
+          ${task.completed ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+        </button>
+
+        <div class="task-card-body" data-action="edit-task" data-task-id="${task.id}">
+          <div class="task-card-title">
+            ${task.highlight ? '<span class="block-mit-star" title="Việc trọng tâm">★ </span>' : ''}${U.escapeHtml(task.title)}
+          </div>
+          <div class="task-card-meta">
+            ${timeChip}
+            <span class="meta-chip">
+              <span class="cat-swatch" style="background:${cat.color};width:7px;height:7px"></span>
+              ${U.escapeHtml(cat.name)}
+            </span>
+            <span class="meta-chip" title="${getPriorityLabel(task.priority)}">
+              <span class="priority-dot priority-${task.priority}"></span>
+              ${U.formatDurationCompact(task.duration)}
+            </span>
+          </div>
+        </div>
+
+        <div class="task-card-actions">
+          <button type="button" class="task-icon-action" data-action="focus-task" data-task-id="${task.id}" title="Tập trung vào việc này">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          </button>
+          <button type="button" class="task-icon-action" data-action="edit-task" data-task-id="${task.id}" title="Chỉnh sửa">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button type="button" class="task-icon-action delete" data-action="delete-task" data-task-id="${task.id}" title="Xóa">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          </button>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderDailyCategoryBar() {
+    const dayTasks = getTasksForDate(selectedDate);
+    const minsByCat = {};
+    let totalMins = 0;
+
+    dayTasks.forEach(t => {
+      const m = Number(t.duration) || 30;
+      minsByCat[t.category] = (minsByCat[t.category] || 0) + m;
+      totalMins += m;
+    });
+
+    els.catBarTotalText.textContent = totalMins > 0 ? U.formatDuration(totalMins) : '0 phút';
+
+    if (totalMins === 0) {
+      els.dailyCategoryBar.innerHTML = '';
+      els.dailyCategoryLegend.innerHTML = '<span style="color:var(--text-muted)">Chưa có dữ liệu phân bổ thời gian.</span>';
+      return;
+    }
+
+    const activeCats = S.CATEGORIES.filter(c => minsByCat[c.id] > 0);
+    els.dailyCategoryBar.innerHTML = activeCats.map(c => {
+      const pct = (minsByCat[c.id] / totalMins) * 100;
+      return `<div class="stacked-seg" style="width:${pct.toFixed(1)}%;background:${c.color}" title="${c.name}: ${U.formatDuration(minsByCat[c.id])}"></div>`;
+    }).join('');
+
+    els.dailyCategoryLegend.innerHTML = activeCats.map(c => `
+      <span class="legend-item">
+        <span class="cat-swatch" style="background:${c.color};width:7px;height:7px"></span>
+        <span>${U.escapeHtml(c.name)} (${U.formatDurationCompact(minsByCat[c.id])})</span>
+      </span>
+    `).join('');
+  }
+
+  // =========================================================================
+  // RENDERING: DAILY REFLECTION & POMODORO UI
+  // =========================================================================
+  function renderDailyReflection() {
+    const meta = S.getDayMeta(state, selectedDate);
+    els.dailyIntentionInput.value = meta.intention || '';
+    els.dailyReflectionInput.value = meta.reflection || '';
+    els.pomoSessionCount.textContent = `${meta.pomoSessions || 0} phiên hôm nay`;
+
+    els.moodButtons.querySelectorAll('.mood-btn').forEach(btn => {
+      const val = Number(btn.dataset.mood);
+      btn.classList.toggle('active', val === Number(meta.mood));
+    });
+  }
+
+  function renderPomoTaskOptions() {
+    const dayTasks = getTasksForDate(selectedDate).filter(t => !t.completed);
+    const currentVal = pomo.linkedTaskId;
+    const opts = ['<option value="">— Chọn công việc (tùy chọn) —</option>'];
+    dayTasks.forEach(t => {
+      const prefix = t.startTime ? `[${t.startTime}] ` : '';
+      opts.push(`<option value="${t.id}" ${t.id === currentVal ? 'selected' : ''}>${U.escapeHtml(prefix + t.title)}</option>`);
+    });
+    els.pomoTaskSelect.innerHTML = opts.join('');
+    if (!dayTasks.some(t => t.id === currentVal)) {
+      pomo.linkedTaskId = '';
+    }
+  }
+
+  function renderPomoDisplay() {
+    const mins = Math.floor(pomo.remainingSeconds / 60);
+    const secs = pomo.remainingSeconds % 60;
+    const str = `${U.pad2(mins)}:${U.pad2(secs)}`;
+    els.pomoTimeDisplay.textContent = str;
+
+    const progress = pomo.totalSeconds > 0 ? pomo.remainingSeconds / pomo.totalSeconds : 1;
+    const offset = POMO_CIRCUMFERENCE * (1 - progress);
+    els.pomoRingFill.style.strokeDasharray = String(POMO_CIRCUMFERENCE);
+    els.pomoRingFill.style.strokeDashoffset = String(offset);
+
+    const isBreak = pomo.mode === 'short' || pomo.mode === 'long';
+    els.pomoRingFill.classList.toggle('is-break', isBreak);
+    els.pomoStartPauseBtn.textContent = pomo.running ? 'Tạm dừng' : (pomo.remainingSeconds < pomo.totalSeconds ? 'Tiếp tục' : 'Bắt đầu');
+
+    if (pomo.running) {
+      els.pomoStatusText.textContent = isBreak ? 'Đang nghỉ ngơi...' : 'Đang tập trung cao độ...';
+      document.title = `${str} • Nhịp Ngày`;
+    } else if (pomo.remainingSeconds === 0) {
+      els.pomoStatusText.textContent = 'Hoàn thành phiên!';
+      document.title = 'Nhịp Ngày — Quản lý thời gian từng ngày';
+    } else if (pomo.remainingSeconds < pomo.totalSeconds) {
+      els.pomoStatusText.textContent = 'Đã tạm dừng';
+      document.title = 'Nhịp Ngày — Quản lý thời gian từng ngày';
+    } else {
+      els.pomoStatusText.textContent = isBreak ? 'Sẵn sàng nghỉ giải lao' : 'Sẵn sàng bắt đầu';
+      document.title = 'Nhịp Ngày — Quản lý thời gian từng ngày';
+    }
+  }
+
+  function renderAll() {
+    if (!state) return;
+    renderHeader();
+    renderWeekStrip();
+    renderMiniCalendar();
+    renderSidebarMetrics();
+    renderTimelineBlocks();
+    renderTaskList();
+    renderDailyReflection();
+    updateNowIndicator();
+  }
+
+  // =========================================================================
+  // CRUD OPERATIONS FOR TASKS (WITH SMART PROPOSAL FOR FOLLOWING DAYS)
+  // =========================================================================
+  function toggleTaskDone(taskId) {
+    const found = findTaskById(taskId);
+    if (!found) return;
+    found.task.completed = !found.task.completed;
+    persist();
+    if (found.task.completed) {
+      U.playChime('complete', state.settings.soundEnabled);
+    }
+    renderAll();
+  }
+
+  function deleteTask(taskId) {
+    const found = findTaskById(taskId);
+    if (!found) return;
+    const list = [...getTasksForDate(found.dateKey)];
+    const idx = list.findIndex(t => t.id === taskId);
+    if (idx === -1) return;
+
+    const removed = list.splice(idx, 1)[0];
+    S.setTasksForDate(state, found.dateKey, list);
+    persist();
+    renderAll();
+
+    showToast(`Đã xóa "${removed.title}" ở ngày ${U.formatShortDate(found.dateKey)}`);
+    showProposalBanner({
+      type: 'delete',
+      date: found.dateKey,
+      task: removed,
+      message: `Bạn vừa xóa "${removed.title}" ở ngày ${U.formatShortDate(found.dateKey)}. Xóa luôn công việc này ở các ngày tiếp theo?`
+    });
+  }
+
+  function unscheduleTask(taskId) {
+    const found = findTaskById(taskId);
+    if (!found) return;
+    const prevMatch = { seriesId: found.task.seriesId, title: found.task.title };
+    found.task.startTime = null;
+    persist();
+    renderAll();
+
+    showToast('Đã chuyển công việc về danh sách chưa xếp giờ');
+    showProposalBanner({
+      type: 'upsert',
+      date: found.dateKey,
+      task: found.task,
+      prevMatch,
+      message: `Bạn vừa bỏ khung giờ của "${found.task.title}" (${U.formatShortDate(found.dateKey)}). Áp dụng cho các ngày tiếp theo?`
+    });
+  }
+
+  function focusTaskInPomodoro(taskId) {
+    const found = findTaskById(taskId);
+    if (!found) return;
+    pomo.linkedTaskId = found.task.id;
+    renderPomoTaskOptions();
+    els.pomoTaskSelect.value = found.task.id;
+    if (window.innerWidth <= 780) {
+      switchMobileTab('focus');
+    }
+    showToast(`Đã chọn tập trung: "${found.task.title}"`);
+  }
+
+  // =========================================================================
+  // TASK MODAL (WITH SCOPE SELECTOR)
+  // =========================================================================
+  function updateTaskScopeHint() {
+    const scope = els.taskScopeSelect.value;
+    const dateKey = els.taskDateInput.value || selectedDate;
+
+    if (scope === 'single') {
+      els.taskScopeHint.textContent = `Chỉ lưu cho ngày ${U.formatShortDate(dateKey)}, không làm thay đổi các ngày khác.`;
+      return;
+    }
+
+    const futureDates = getFutureDatesForScope(dateKey, scope);
+    const totalDays = futureDates.length + 1;
+    const lastDate = futureDates.length > 0 ? futureDates[futureDates.length - 1] : dateKey;
+    els.taskScopeHint.textContent = `Sẽ áp dụng cho ${totalDays} ngày (từ ${U.formatShortDate(dateKey)} đến ${U.formatShortDate(lastDate)}).`;
+  }
+
+  function openTaskModal(options = {}) {
+    const { task = null, defaultStartTime = null } = options;
+
+    if (task) {
+      els.taskModalTitle.textContent = 'Chỉnh sửa công việc';
+      els.taskIdInput.value = task.id;
+      els.taskTitleInput.value = task.title;
+      els.taskDateInput.value = task.date;
+      els.taskCategoryInput.value = task.category;
+      els.taskScheduledCheck.checked = Boolean(task.startTime);
+      els.taskStartInput.value = task.startTime || '09:00';
+      els.taskDurationInput.value = String(task.duration || 60);
+      els.taskPriorityInput.value = task.priority || 'medium';
+      els.taskHighlightInput.checked = Boolean(task.highlight);
+      els.taskNotesInput.value = task.notes || '';
+      els.deleteTaskBtn.hidden = false;
+    } else {
+      els.taskModalTitle.textContent = 'Thêm công việc mới';
+      els.taskIdInput.value = '';
+      els.taskTitleInput.value = '';
+      els.taskDateInput.value = selectedDate;
+      els.taskCategoryInput.value = categoryFilter !== 'all' ? categoryFilter : 'work';
+      const hasDefaultTime = Boolean(defaultStartTime);
+      els.taskScheduledCheck.checked = hasDefaultTime;
+      els.taskStartInput.value = defaultStartTime || '09:00';
+      els.taskDurationInput.value = '60';
+      els.taskPriorityInput.value = 'medium';
+      els.taskHighlightInput.checked = false;
+      els.taskNotesInput.value = '';
+      els.deleteTaskBtn.hidden = true;
+    }
+
+    els.taskScopeSelect.value = 'single';
+    syncTimeFieldsVisibility();
+    updateTaskScopeHint();
+
+    els.taskModalOverlay.hidden = false;
+    els.taskModalOverlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => els.taskTitleInput.focus(), 30);
+  }
+
+  function closeTaskModal() {
+    els.taskModalOverlay.hidden = true;
+    els.taskModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function syncTimeFieldsVisibility() {
+    const show = els.taskScheduledCheck.checked;
+    els.timeFieldsRow.style.opacity = show ? '1' : '0.45';
+    els.taskStartInput.disabled = !show;
+  }
+
+  function handleTaskFormSubmit(e) {
+    e.preventDefault();
+    const title = els.taskTitleInput.value.trim();
+    if (!title) return;
+
+    const id = els.taskIdInput.value;
+    const isScheduled = els.taskScheduledCheck.checked;
+    const targetDate = els.taskDateInput.value || selectedDate;
+    const scope = els.taskScopeSelect.value || 'single';
+
+    const payload = {
+      date: targetDate,
+      title,
+      category: els.taskCategoryInput.value || 'work',
+      startTime: isScheduled ? (els.taskStartInput.value || '09:00') : null,
+      duration: Number(els.taskDurationInput.value) || 60,
+      priority: els.taskPriorityInput.value || 'medium',
+      highlight: els.taskHighlightInput.checked,
+      notes: els.taskNotesInput.value.trim()
+    };
+
+    let savedTask = null;
+    let prevMatch = null;
+    let wasEdit = false;
+
+    if (scope !== 'single') {
+      pushUndoSnapshot();
+    }
+
+    if (id) {
+      const found = findTaskById(id);
+      if (found) {
+        wasEdit = true;
+        prevMatch = { seriesId: found.task.seriesId, title: found.task.title };
+        if (found.dateKey !== targetDate) {
+          // Move task from old date array to new date array
+          const oldList = getTasksForDate(found.dateKey).filter(t => t.id !== id);
+          S.setTasksForDate(state, found.dateKey, oldList);
+          Object.assign(found.task, payload);
+          const newList = [...getTasksForDate(targetDate), found.task];
+          S.setTasksForDate(state, targetDate, newList);
+        } else {
+          Object.assign(found.task, payload);
+        }
+        savedTask = found.task;
+      }
+    }
+
+    if (!savedTask) {
+      savedTask = {
+        id: U.generateId('t'),
+        seriesId: scope !== 'single' ? U.generateId('s') : null,
+        ...payload,
+        completed: false,
+        createdAt: Date.now()
+      };
+      const list = [...getTasksForDate(targetDate), savedTask];
+      S.setTasksForDate(state, targetDate, list);
+      prevMatch = { seriesId: savedTask.seriesId, title: savedTask.title };
+    }
+
+    let propagatedCount = 0;
+    if (scope !== 'single') {
+      propagatedCount = propagateTaskUpsert(savedTask, prevMatch, scope, null, true);
+      hideProposalBanner();
+    } else {
+      persist();
+    }
+
+    closeTaskModal();
+    if (targetDate !== selectedDate) {
+      selectDate(targetDate);
+    } else {
+      renderAll();
+    }
+
+    if (propagatedCount > 0) {
+      showToast(
+        `Đã lưu "${savedTask.title}" và áp dụng cho ${propagatedCount} ngày tiếp theo.`,
+        { undo: true }
+      );
+    } else {
+      showToast(wasEdit ? 'Đã cập nhật công việc' : 'Đã thêm công việc mới');
+      showProposalBanner({
+        type: 'upsert',
+        date: savedTask.date,
+        task: savedTask,
+        prevMatch,
+        message: wasEdit
+          ? `Bạn vừa chỉnh "${savedTask.title}" (${U.formatShortDate(savedTask.date)}). Áp dụng chỉnh sửa này cho tất cả các ngày tiếp theo?`
+          : `Bạn vừa thêm "${savedTask.title}" vào ngày ${U.formatShortDate(savedTask.date)}. Thêm luôn vào các ngày tiếp theo?`
+      });
+    }
+  }
+
+  // =========================================================================
+  // QUICK ADD (supports optional leading HH:MM time like "09:30 Họp dự án")
+  // =========================================================================
+  function handleQuickAdd(e) {
+    e.preventDefault();
+    const raw = els.quickAddInput.value.trim();
+    if (!raw) return;
+
+    let title = raw;
+    let startTime = null;
+    const timeMatch = raw.match(/^(\d{1,2}):(\d{2})\s+(.+)$/);
+    if (timeMatch) {
+      const h = parseInt(timeMatch[1], 10);
+      const m = parseInt(timeMatch[2], 10);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        startTime = `${U.pad2(h)}:${U.pad2(m)}`;
+        title = timeMatch[3].trim();
+      }
+    }
+
+    const newTask = {
+      id: U.generateId('t'),
+      seriesId: null,
+      date: selectedDate,
+      title,
+      category: categoryFilter !== 'all' ? categoryFilter : 'work',
+      startTime,
+      duration: 60,
+      priority: 'medium',
+      completed: false,
+      highlight: false,
+      notes: '',
+      createdAt: Date.now()
+    };
+
+    const list = [...getTasksForDate(selectedDate), newTask];
+    S.setTasksForDate(state, selectedDate, list);
+
+    els.quickAddInput.value = '';
+    persist();
+    renderAll();
+
+    showToast(startTime ? `Đã xếp lịch lúc ${startTime}` : 'Đã thêm vào danh sách chưa xếp giờ');
+    showProposalBanner({
+      type: 'upsert',
+      date: selectedDate,
+      task: newTask,
+      prevMatch: { seriesId: null, title: newTask.title },
+      message: `Bạn vừa thêm "${newTask.title}"${startTime ? ` lúc ${startTime}` : ''} cho ngày ${U.formatShortDate(selectedDate)}. Áp dụng cho các ngày tiếp theo?`
+    });
+  }
+
+  // =========================================================================
+  // TIMELINE INTERACTIONS: CLICK TO ADD, POINTER DRAG-TO-MOVE, POINTER RESIZE,
+  // AND HTML5 DRAG-FROM-TASKLIST
+  // =========================================================================
+  function setupTimelineInteractions() {
+    els.timelineHours.addEventListener('click', (e) => {
+      const row = e.target.closest('.hour-row');
+      if (!row) return;
+      const hour = Number(row.dataset.hour);
+      const rect = row.getBoundingClientRect();
+      const clickOffset = e.clientY - rect.top;
+      const mins = clickOffset >= rect.height / 2 ? 30 : 0;
+      const startTime = `${U.pad2(hour)}:${U.pad2(mins)}`;
+      openTaskModal({ defaultStartTime: startTime });
+    });
+
+    els.timelineBlocksLayer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('[data-action]')) return;
+
+      const resizeHandle = e.target.closest('.block-resize-handle');
+      const blockEl = e.target.closest('.time-block');
+      if (!blockEl) return;
+
+      const taskId = blockEl.dataset.taskId;
+      const found = findTaskById(taskId);
+      if (!found) return;
+
+      if (resizeHandle) {
+        startBlockResize(e, blockEl, found.task);
+      } else {
+        startBlockMoveOrClick(e, blockEl, found.task);
+      }
+    });
+
+    els.timelineBlocksLayer.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('[data-action]');
+      if (!actionBtn) return;
+      e.stopPropagation();
+      const action = actionBtn.dataset.action;
+      const id = actionBtn.dataset.taskId;
+      if (action === 'toggle-done') toggleTaskDone(id);
+      else if (action === 'focus-task') focusTaskInPomodoro(id);
+      else if (action === 'unschedule') unscheduleTask(id);
+    });
+
+    els.taskListContainer.addEventListener('dragstart', (e) => {
+      const card = e.target.closest('.task-card');
+      if (!card) return;
+      e.dataTransfer.setData('text/plain', card.dataset.taskId);
+      e.dataTransfer.effectAllowed = 'move';
+      card.style.opacity = '0.55';
+    });
+
+    els.taskListContainer.addEventListener('dragend', (e) => {
+      const card = e.target.closest('.task-card');
+      if (card) card.style.opacity = '';
+      els.dropGhost.hidden = true;
+    });
+
+    els.timelineCanvas.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const canvasRect = els.timelineCanvas.getBoundingClientRect();
+      const y = e.clientY - canvasRect.top;
+      const snappedMins = pxToSnappedMins(y);
+
+      els.dropGhost.hidden = false;
+      els.dropGhost.style.top = `${minsToTopPx(snappedMins)}px`;
+      els.dropGhost.style.height = `${U.HOUR_HEIGHT}px`;
+      els.dropGhostTime.textContent = U.minutesToTime(snappedMins);
+    });
+
+    els.timelineCanvas.addEventListener('dragleave', (e) => {
+      if (!els.timelineCanvas.contains(e.relatedTarget)) {
+        els.dropGhost.hidden = true;
+      }
+    });
+
+    els.timelineCanvas.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.dropGhost.hidden = true;
+      const taskId = e.dataTransfer.getData('text/plain');
+      const found = findTaskById(taskId);
+      if (!found) return;
+
+      const canvasRect = els.timelineCanvas.getBoundingClientRect();
+      const y = e.clientY - canvasRect.top;
+      const snappedMins = pxToSnappedMins(y);
+      const newStart = U.minutesToTime(snappedMins);
+      const prevMatch = { seriesId: found.task.seriesId, title: found.task.title };
+
+      found.task.startTime = newStart;
+      persist();
+      renderAll();
+
+      showToast(`Đã xếp "${found.task.title}" vào lúc ${newStart}`);
+      showProposalBanner({
+        type: 'upsert',
+        date: found.dateKey,
+        task: found.task,
+        prevMatch,
+        message: `Bạn vừa xếp "${found.task.title}" lúc ${newStart} ngày ${U.formatShortDate(found.dateKey)}. Áp dụng khung giờ này cho các ngày tiếp theo?`
+      });
+    });
+  }
+
+  function startBlockMoveOrClick(e, blockEl, task) {
+    const startY = e.clientY;
+    const origTop = parseFloat(blockEl.style.top) || 0;
+    const blockHeight = parseFloat(blockEl.style.height) || U.HOUR_HEIGHT;
+    const origStartMins = U.timeToMinutes(task.startTime) || 9 * 60;
+    let moved = false;
+    let newMins = origStartMins;
+
+    const onPointerMove = (ev) => {
+      const dy = ev.clientY - startY;
+      if (!moved && Math.abs(dy) < 5) return;
+      if (!moved) {
+        moved = true;
+        blockEl.classList.add('is-dragging');
+        els.dropGhost.hidden = false;
+        els.dropGhost.style.height = `${blockHeight}px`;
+      }
+
+      const rawTop = origTop + dy;
+      newMins = pxToSnappedMins(rawTop);
+      const maxStart = U.TIMELINE_END_HOUR * 60 - Math.max(15, Number(task.duration) || 30);
+      newMins = Math.min(newMins, maxStart);
+
+      const snappedTop = minsToTopPx(newMins);
+      blockEl.style.top = `${snappedTop}px`;
+      els.dropGhost.style.top = `${snappedTop}px`;
+      els.dropGhostTime.textContent = `${U.minutesToTime(newMins)} – ${U.formatEndTime(U.minutesToTime(newMins), task.duration)}`;
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      blockEl.classList.remove('is-dragging');
+      els.dropGhost.hidden = true;
+
+      if (!moved) {
+        openTaskModal({ task });
+        return;
+      }
+
+      const newStartStr = U.minutesToTime(newMins);
+      if (newStartStr !== task.startTime) {
+        const prevMatch = { seriesId: task.seriesId, title: task.title };
+        task.startTime = newStartStr;
+        persist();
+        renderAll();
+        showToast(`Đã dời lịch sang ${newStartStr}`);
+        showProposalBanner({
+          type: 'upsert',
+          date: task.date,
+          task,
+          prevMatch,
+          message: `Bạn vừa dời "${task.title}" sang ${newStartStr} (${U.formatShortDate(task.date)}). Cập nhật giờ mới này cho tất cả các ngày tiếp theo?`
+        });
+      } else {
+        renderTimelineBlocks();
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  }
+
+  function startBlockResize(e, blockEl, task) {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startY = e.clientY;
+    const origDuration = Number(task.duration) || 60;
+    const startMins = U.timeToMinutes(task.startTime) || 9 * 60;
+    let newDuration = origDuration;
+
+    blockEl.classList.add('is-dragging');
+
+    const onPointerMove = (ev) => {
+      const dy = ev.clientY - startY;
+      const deltaMins = (dy / U.HOUR_HEIGHT) * 60;
+      const maxDur = Math.min(480, U.TIMELINE_END_HOUR * 60 - startMins);
+      newDuration = Math.max(15, Math.min(maxDur, U.snapToStep(origDuration + deltaMins, 15)));
+      const newHeight = Math.max(24, (newDuration / 60) * U.HOUR_HEIGHT - 2);
+      blockEl.style.height = `${newHeight}px`;
+
+      const metaEl = blockEl.querySelector('.block-meta');
+      if (metaEl) {
+        metaEl.innerHTML = `<span>${task.startTime}–${U.formatEndTime(task.startTime, newDuration)}</span><span>•</span><span>${U.formatDurationCompact(newDuration)}</span>`;
+      }
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      blockEl.classList.remove('is-dragging');
+
+      if (newDuration !== origDuration) {
+        const prevMatch = { seriesId: task.seriesId, title: task.title };
+        task.duration = newDuration;
+        persist();
+        renderAll();
+        showToast(`Đã đổi thời lượng thành ${U.formatDuration(newDuration)}`);
+        showProposalBanner({
+          type: 'upsert',
+          date: task.date,
+          task,
+          prevMatch,
+          message: `Bạn vừa đổi thời lượng "${task.title}" thành ${U.formatDuration(newDuration)} (${U.formatShortDate(task.date)}). Áp dụng cho các ngày tiếp theo?`
+        });
+      } else {
+        renderTimelineBlocks();
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  }
+
+  // =========================================================================
+  // FULL-DAY PROPAGATION MODAL
+  // =========================================================================
+  function openPropagateModal() {
+    hideProposalBanner();
+    const dayTasks = getTasksForDate(selectedDate);
+    els.propagateSourceDateLabel.textContent = `${U.getWeekdayFull(selectedDate)}, ${U.formatShortDate(selectedDate)}`;
+    els.propagateSourceCountLabel.textContent = `${dayTasks.length} công việc`;
+
+    const defaultEnd = S.getPropagationEndDate(state, selectedDate);
+    els.propagateScopeSelect.value = 'all-following';
+    els.propagateEndDateInput.min = U.addDays(selectedDate, 1);
+    els.propagateEndDateInput.value = defaultEnd;
+
+    updatePropagatePreview();
+    els.propagateModalOverlay.hidden = false;
+    els.propagateModalOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closePropagateModal() {
+    els.propagateModalOverlay.hidden = true;
+    els.propagateModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function updatePropagatePreview() {
+    const scope = els.propagateScopeSelect.value;
+    const endDate = els.propagateEndDateInput.value || S.getPropagationEndDate(state, selectedDate);
+    const targetDates = getFutureDatesForScope(selectedDate, scope, endDate);
+    const dayTasks = getTasksForDate(selectedDate);
+
+    if (dayTasks.length === 0) {
+      els.propagatePreviewBox.innerHTML = '⚠️ Ngày đang chọn chưa có công việc nào. Nếu chọn <strong>Ghi đè</strong>, các ngày tiếp theo sẽ bị xóa trắng lịch.';
+    } else if (targetDates.length === 0) {
+      els.propagatePreviewBox.innerHTML = '⚠️ Không có ngày đích nào hợp lệ. Hãy chọn <strong>Áp dụng đến ngày</strong> sau ngày hiện tại.';
+    } else {
+      const first = U.formatShortDate(targetDates[0]);
+      const last = U.formatShortDate(targetDates[targetDates.length - 1]);
+      els.propagatePreviewBox.innerHTML = `Sẽ áp dụng lịch trình <strong>${dayTasks.length} công việc</strong> cho <strong>${targetDates.length} ngày tiếp theo</strong> (từ <strong>${first}</strong> đến <strong>${last}</strong>). Bạn luôn có thể bấm <em>Hoàn tác</em> ngay sau khi thực hiện.`;
+    }
+    els.confirmPropagateBtn.disabled = targetDates.length === 0;
+  }
+
+  function handlePropagateFormSubmit(e) {
+    e.preventDefault();
+    const scope = els.propagateScopeSelect.value;
+    const endDate = els.propagateEndDateInput.value;
+    const modeInput = els.propagateForm.querySelector('input[name="propagateMode"]:checked');
+    const mode = modeInput ? modeInput.value : 'overwrite';
+
+    const count = propagateFullDaySchedule(selectedDate, scope, endDate, mode);
+    closePropagateModal();
+    renderAll();
+
+    if (count > 0) {
+      showToast(`Đã áp dụng lịch ngày ${U.formatShortDate(selectedDate)} cho ${count} ngày tiếp theo!`, { undo: true });
+    }
+  }
+
+  // =========================================================================
+  // 365-DAY YEAR OVERVIEW & HEATMAP MODAL
+  // =========================================================================
+  function openYearMapModal() {
+    renderYearMapContent();
+    els.yearMapModalOverlay.hidden = false;
+    els.yearMapModalOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeYearMapModal() {
+    els.yearMapModalOverlay.hidden = true;
+    els.yearMapModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderYearMapContent() {
+    const stats = S.computeStorageStats(state);
+    els.cycleStartDateInput.value = stats.startDate;
+
+    const pctYear = Math.round((stats.plannedDaysInCycle / stats.daysCount) * 100);
+
+    els.yearKpiGrid.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">Độ phủ chu kỳ 365 ngày</div>
+        <div class="kpi-value">${stats.plannedDaysInCycle} / ${stats.daysCount}</div>
+        <div class="kpi-sub">${pctYear}% số ngày đã có lịch (${U.formatShortDate(stats.startDate)} → ${U.formatShortDate(stats.endDate)})</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Tổng số công việc đã lưu</div>
+        <div class="kpi-value">${stats.totalTasks.toLocaleString('vi-VN')}</div>
+        <div class="kpi-sub">Trên tổng số ${stats.totalDaysWithTasks} ngày có dữ liệu</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Bộ nhớ lưu trữ (${stats.engine === 'indexeddb' ? 'IndexedDB' : 'Local'})</div>
+        <div class="kpi-value">${U.formatBytes(stats.bytes)}</div>
+        <div class="kpi-sub">${cloudStatus.cloudConfigured && state.settings.syncKey ? 'Đã kết nối Cloud Vercel' : 'Lưu cục bộ tốc độ cao'}</div>
+      </div>
+    `;
+
+    // Build month buckets spanning the 365 days starting at stats.startDate
+    const monthBuckets = new Map();
+    const startDt = U.parseDateKey(stats.startDate);
+    for (let i = 0; i < stats.daysCount; i++) {
+      const dt = new Date(startDt);
+      dt.setDate(startDt.getDate() + i);
+      const ymKey = `${dt.getFullYear()}-${U.pad2(dt.getMonth() + 1)}`;
+      if (!monthBuckets.has(ymKey)) {
+        monthBuckets.set(ymKey, {
+          year: dt.getFullYear(),
+          month: dt.getMonth(),
+          dates: []
+        });
+      }
+      monthBuckets.get(ymKey).dates.push(U.toDateKey(dt));
+    }
+
+    const today = U.getTodayKey();
+    const monthCards = [];
+
+    monthBuckets.forEach(bucket => {
+      const firstDateObj = U.parseDateKey(bucket.dates[0]);
+      const jsDay = firstDateObj.getDay();
+      const padStart = jsDay === 0 ? 6 : jsDay - 1;
+
+      let plannedInMonth = 0;
+      const cellHtml = [];
+
+      for (let p = 0; p < padStart; p++) {
+        cellHtml.push('<span class="hm-cell empty-pad"></span>');
+      }
+
+      bucket.dates.forEach(dateKey => {
+        const dt = U.parseDateKey(dateKey);
+        const tasks = getTasksForDate(dateKey);
+        const total = tasks.length;
+        const done = tasks.filter(t => t.completed).length;
+
+        let lv = 'lv0';
+        if (total > 0) {
+          plannedInMonth++;
+          if (done === total) lv = 'lv-done';
+          else if (total >= 7) lv = 'lv3';
+          else if (total >= 4) lv = 'lv2';
+          else lv = 'lv1';
+        }
+
+        const cls = ['hm-cell', lv];
+        if (dateKey === selectedDate) cls.push('is-selected');
+        if (dateKey === today) cls.push('is-today');
+
+        cellHtml.push(`
+          <button
+            type="button"
+            class="${cls.join(' ')}"
+            data-year-date="${dateKey}"
+            title="${U.formatShortDate(dateKey)}: ${total > 0 ? `${done}/${total} việc hoàn thành` : 'Chưa có lịch'}"
+          >${dt.getDate()}</button>
+        `);
+      });
+
+      monthCards.push(`
+        <div class="year-month-card">
+          <div class="year-month-title">
+            <span>Tháng ${bucket.month + 1}/${bucket.year}</span>
+            <span class="year-month-meta">${plannedInMonth}/${bucket.dates.length} ngày</span>
+          </div>
+          <div class="year-month-cells">${cellHtml.join('')}</div>
+        </div>
+      `);
+    });
+
+    els.yearMonthsGrid.innerHTML = monthCards.join('');
+  }
+
+  // =========================================================================
+  // STORAGE & VERCEL CLOUD SYNC MODAL
+  // =========================================================================
+  async function openSyncModal() {
+    els.syncModalOverlay.hidden = false;
+    els.syncModalOverlay.setAttribute('aria-hidden', 'false');
+    els.syncKeyInput.value = state.settings.syncKey || '';
+    els.autoSyncCheck.checked = state.settings.autoSync !== false;
+    renderSyncModalSummary();
+
+    // Refresh cloud API probe when modal opens
+    const res = await S.checkCloudStatus();
+    cloudStatus.checked = true;
+    cloudStatus.available = res.available;
+    cloudStatus.cloudConfigured = res.cloudConfigured;
+    cloudStatus.provider = res.provider || 'none';
+    renderSyncBadge();
+    renderSyncModalSummary();
+  }
+
+  function closeSyncModal() {
+    els.syncModalOverlay.hidden = true;
+    els.syncModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderSyncModalSummary() {
+    const stats = S.computeStorageStats(state);
+    const cloudLabel = cloudStatus.cloudConfigured
+      ? 'Sẵn sàng (Upstash Redis)'
+      : (cloudStatus.available ? 'Chưa gắn Database' : 'Chế độ Offline / Cục bộ');
+
+    els.syncStatusSummary.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">Lưu trữ trình duyệt</div>
+        <div class="kpi-value">${stats.engine === 'indexeddb' ? 'IndexedDB' : 'Local'}</div>
+        <div class="kpi-sub">${U.formatBytes(stats.bytes)} • Hỗ trợ 365+ ngày</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Dữ liệu đã lưu</div>
+        <div class="kpi-value">${stats.totalDaysWithTasks} ngày</div>
+        <div class="kpi-sub">${stats.totalTasks.toLocaleString('vi-VN')} công việc</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Cloud Vercel (/api/sync)</div>
+        <div class="kpi-value" style="font-size:15px">${cloudLabel}</div>
+        <div class="kpi-sub">${cloudStatus.lastSyncedAt ? 'Đồng bộ gần nhất: ' + new Date(cloudStatus.lastSyncedAt).toLocaleTimeString('vi-VN') : 'Chưa đồng bộ phiên này'}</div>
+      </div>
+    `;
+
+    const cloudReady = cloudStatus.cloudConfigured;
+    els.cloudPushBtn.disabled = !cloudReady;
+    els.cloudPullBtn.disabled = !cloudReady;
+  }
+
+  async function handleSaveSyncSettings() {
+    const key = els.syncKeyInput.value.trim();
+    if (key && key.length < 6) {
+      showToast('Mã đồng bộ cá nhân cần tối thiểu 6 ký tự.');
+      return;
+    }
+    state.settings.syncKey = key;
+    state.settings.autoSync = els.autoSyncCheck.checked;
+    persist(true);
+    renderSyncBadge();
+
+    const res = await S.checkCloudStatus();
+    cloudStatus.available = res.available;
+    cloudStatus.cloudConfigured = res.cloudConfigured;
+    renderSyncModalSummary();
+
+    if (!res.cloudConfigured) {
+      showToast('Đã lưu cài đặt. Hãy gắn Upstash Redis trên Vercel để kích hoạt Cloud Sync!');
+      return;
+    }
+    if (key) {
+      showToast('Kết nối Vercel Cloud sẵn sàng! Bạn có thể Đẩy hoặc Tải dữ liệu ngay.');
+    } else {
+      showToast('Đã tắt mã đồng bộ Cloud (chỉ lưu IndexedDB cục bộ).');
+    }
+  }
+
+  async function handleManualCloudPush() {
+    const key = els.syncKeyInput.value.trim();
+    if (key.length < 6) {
+      showToast('Vui lòng nhập Mã đồng bộ cá nhân (ít nhất 6 ký tự).');
+      return;
+    }
+    state.settings.syncKey = key;
+    state.settings.autoSync = els.autoSyncCheck.checked;
+    persist(true);
+
+    cloudStatus.state = 'syncing';
+    renderSyncBadge();
+    try {
+      await S.pushToCloud(state, key);
+      cloudStatus.state = 'synced';
+      cloudStatus.lastSyncedAt = Date.now();
+      renderSyncBadge();
+      renderSyncModalSummary();
+      showToast('Đã đẩy toàn bộ dữ liệu 365 ngày lên Cloud Vercel thành công!');
+    } catch (err) {
+      cloudStatus.state = 'error';
+      renderSyncBadge();
+      showToast(err.message || 'Không thể đẩy dữ liệu lên Cloud.');
+    }
+  }
+
+  async function handleManualCloudPull() {
+    const key = els.syncKeyInput.value.trim();
+    if (key.length < 6) {
+      showToast('Vui lòng nhập Mã đồng bộ cá nhân (ít nhất 6 ký tự).');
+      return;
+    }
+    state.settings.syncKey = key;
+    state.settings.autoSync = els.autoSyncCheck.checked;
+
+    cloudStatus.state = 'syncing';
+    renderSyncBadge();
+    try {
+      const result = await S.pullFromCloud(key);
+      if (!result.found) {
+        cloudStatus.state = 'synced';
+        renderSyncBadge();
+        showToast('Chưa có bản sao lưu nào trên Cloud cho mã đồng bộ này.');
+        return;
+      }
+      pushUndoSnapshot();
+      state = result.state;
+      state.settings.syncKey = key;
+      state.settings.autoSync = els.autoSyncCheck.checked;
+      await S.saveStateAsync(state);
+      cloudStatus.state = 'synced';
+      cloudStatus.lastSyncedAt = Date.now();
+      applyTheme();
+      applySoundIcon();
+      renderAll();
+      renderSyncModalSummary();
+      showToast('Đã tải toàn bộ dữ liệu 365 ngày từ Cloud Vercel về máy!', { undo: true });
+    } catch (err) {
+      cloudStatus.state = 'error';
+      renderSyncBadge();
+      showToast(err.message || 'Không thể tải dữ liệu từ Cloud.');
+    }
+  }
+
+  // =========================================================================
+  // POMODORO ENGINE
+  // =========================================================================
+  function setPomoMode(mode, minutes) {
+    stopPomoInterval();
+    pomo.mode = mode;
+    pomo.totalSeconds = minutes * 60;
+    pomo.remainingSeconds = minutes * 60;
+    pomo.running = false;
+
+    document.querySelectorAll('.pomo-mode-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+    renderPomoDisplay();
+  }
+
+  function stopPomoInterval() {
+    if (pomo.intervalId) {
+      clearInterval(pomo.intervalId);
+      pomo.intervalId = null;
+    }
+  }
+
+  function togglePomoStartPause() {
+    if (pomo.running) {
+      stopPomoInterval();
+      pomo.running = false;
+      renderPomoDisplay();
+      return;
+    }
+
+    if (pomo.remainingSeconds <= 0) {
+      pomo.remainingSeconds = pomo.totalSeconds;
+    }
+
+    pomo.running = true;
+    renderPomoDisplay();
+
+    pomo.intervalId = setInterval(() => {
+      pomo.remainingSeconds -= 1;
+      if (pomo.remainingSeconds <= 0) {
+        pomo.remainingSeconds = 0;
+        stopPomoInterval();
+        pomo.running = false;
+        handlePomoComplete();
+      }
+      renderPomoDisplay();
+    }, 1000);
+  }
+
+  function handlePomoComplete() {
+    U.playChime('pomo', state.settings.soundEnabled);
+    const isFocus = pomo.mode === 'focus' || pomo.mode === 'deep';
+
+    if (isFocus) {
+      const minsEarned = Math.round(pomo.totalSeconds / 60);
+      const todayKey = U.getTodayKey();
+      const meta = S.getDayMeta(state, todayKey);
+      meta.pomoSessions = (meta.pomoSessions || 0) + 1;
+      meta.focusMinutes = (meta.focusMinutes || 0) + minsEarned;
+      persist();
+      renderSidebarMetrics();
+      renderDailyReflection();
+      showToast(`Hoàn thành phiên tập trung ${minsEarned} phút! Hãy nghỉ ngắn nhé.`);
+    } else {
+      showToast('Hết giờ nghỉ giải lao — sẵn sàng quay lại làm việc!');
+    }
+  }
+
+  // =========================================================================
+  // DAILY REFLECTION AUTO-SAVE
+  // =========================================================================
+  function scheduleReflectionSave() {
+    els.noteSaveIndicator.textContent = 'Đang lưu...';
+    if (noteDebounceTimer) clearTimeout(noteDebounceTimer);
+    noteDebounceTimer = setTimeout(() => {
+      const meta = S.getDayMeta(state, selectedDate);
+      meta.intention = els.dailyIntentionInput.value.trim();
+      meta.reflection = els.dailyReflectionInput.value;
+      persist();
+      els.noteSaveIndicator.textContent = 'Đã lưu';
+    }, 350);
+  }
+
+  // =========================================================================
+  // TEMPLATES, ROLLOVER & ANALYTICS MODALS
+  // =========================================================================
+  function openTemplatesModal() {
+    els.templateTargetDate.textContent = U.formatShortDate(selectedDate);
+    els.templateGrid.innerHTML = S.DAILY_TEMPLATES.map(tpl => `
+      <div class="template-card">
+        <div class="template-card-title">${U.escapeHtml(tpl.title)}</div>
+        <div class="template-card-desc">${U.escapeHtml(tpl.desc)}</div>
+        <div class="template-card-preview">
+          ${tpl.items.slice(0, 3).map(it => `<span>${it.startTime} • ${U.escapeHtml(it.title.slice(0, 26))}${it.title.length > 26 ? '…' : ''}</span>`).join('')}
+          <span>+ ${Math.max(0, tpl.items.length - 3)} khung giờ khác</span>
+        </div>
+        <button type="button" class="btn-primary sm" data-apply-template="${tpl.id}">Áp dụng mẫu này</button>
+      </div>
+    `).join('');
+
+    els.templatesModalOverlay.hidden = false;
+    els.templatesModalOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeTemplatesModal() {
+    els.templatesModalOverlay.hidden = true;
+    els.templatesModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function applyTemplate(templateId) {
+    const tpl = S.DAILY_TEMPLATES.find(t => t.id === templateId);
+    if (!tpl) return;
+
+    const list = [...getTasksForDate(selectedDate)];
+    const existingTitles = new Set(list.map(t => t.title.toLowerCase()));
+    let added = 0;
+
+    tpl.items.forEach((item, idx) => {
+      if (existingTitles.has(item.title.toLowerCase())) return;
+      list.push({
+        id: U.generateId('t'),
+        seriesId: item.seriesId || U.generateId('s'),
+        date: selectedDate,
+        title: item.title,
+        category: item.category,
+        startTime: item.startTime,
+        duration: item.duration,
+        priority: item.priority,
+        completed: false,
+        highlight: Boolean(item.highlight),
+        notes: '',
+        createdAt: Date.now() + idx
+      });
+      added++;
+    });
+
+    S.setTasksForDate(state, selectedDate, list);
+    persist();
+    closeTemplatesModal();
+    renderAll();
+
+    if (added > 0) {
+      showToast(`Đã thêm ${added} khung giờ từ mẫu "${tpl.title}"`);
+      // Propose propagating the entire newly applied day schedule to following days!
+      openPropagatePromptAfterDayChange(`Bạn vừa áp dụng mẫu "${tpl.title}" cho ngày ${U.formatShortDate(selectedDate)}.`);
+    } else {
+      showToast('Các khung giờ trong mẫu này đã có trong ngày.');
+    }
+  }
+
+  function openPropagatePromptAfterDayChange(prefixText) {
+    const dayTasks = getTasksForDate(selectedDate);
+    if (dayTasks.length === 0) return;
+    // Reuse proposal banner in full-day mode via opening the propagate modal cleanly on click
+    const allCount = getFutureDatesForScope(selectedDate, 'all-following').length;
+    const wdCount = getFutureDatesForScope(selectedDate, 'same-weekday').length;
+    activeProposal = {
+      type: 'full-day',
+      date: selectedDate,
+      message: `${prefixText} Bạn muốn áp dụng toàn bộ lịch ngày này cho các ngày tiếp theo?`
+    };
+    els.proposalText.textContent = activeProposal.message;
+    els.proposalApplyAllBtn.textContent = `Áp dụng cả ngày cho ${allCount} ngày sau`;
+    els.proposalApplyWeekdayBtn.textContent = `Chỉ các ${U.getWeekdayFull(selectedDate)} tới (${wdCount})`;
+    els.proposalBanner.hidden = false;
+    resetProposalAutoHide();
+  }
+
+  function rolloverUnfinishedFromPreviousDay() {
+    const prevDate = U.addDays(selectedDate, -1);
+    const prevUnfinished = getTasksForDate(prevDate).filter(t => !t.completed);
+    if (prevUnfinished.length === 0) {
+      showToast(`Ngày ${U.formatShortDate(prevDate)} không còn việc nào dang dở!`);
+      return;
+    }
+
+    const list = [...getTasksForDate(selectedDate)];
+    const existingTitles = new Set(list.map(t => t.title.toLowerCase()));
+    let moved = 0;
+
+    prevUnfinished.forEach((t, idx) => {
+      if (existingTitles.has(t.title.toLowerCase())) return;
+      list.push({
+        id: U.generateId('t'),
+        seriesId: t.seriesId || null,
+        date: selectedDate,
+        title: t.title,
+        category: t.category,
+        startTime: t.startTime,
+        duration: t.duration,
+        priority: t.priority,
+        completed: false,
+        highlight: t.highlight,
+        notes: t.notes,
+        createdAt: Date.now() + idx
+      });
+      moved++;
+    });
+
+    S.setTasksForDate(state, selectedDate, list);
+    persist();
+    renderAll();
+    showToast(moved > 0 ? `Đã chuyển ${moved} việc chưa xong từ ${U.formatShortDate(prevDate)}` : 'Các việc dang dở hôm qua đã có trong ngày này.');
+  }
+
+  function copyYesterdaySchedule() {
+    const prevDate = U.addDays(selectedDate, -1);
+    const prevTasks = getTasksForDate(prevDate);
+    if (prevTasks.length === 0) {
+      showToast(`Ngày ${U.formatShortDate(prevDate)} chưa có công việc nào để sao chép.`);
+      return;
+    }
+    const list = [...getTasksForDate(selectedDate)];
+    const existingTitles = new Set(list.map(t => t.title.toLowerCase()));
+    let copied = 0;
+    prevTasks.forEach((t, idx) => {
+      if (existingTitles.has(t.title.toLowerCase())) return;
+      list.push({
+        id: U.generateId('t'),
+        seriesId: t.seriesId || null,
+        date: selectedDate,
+        title: t.title,
+        category: t.category,
+        startTime: t.startTime,
+        duration: t.duration,
+        priority: t.priority,
+        completed: false,
+        highlight: t.highlight,
+        notes: t.notes,
+        createdAt: Date.now() + idx
+      });
+      copied++;
+    });
+    S.setTasksForDate(state, selectedDate, list);
+    persist();
+    closeTemplatesModal();
+    renderAll();
+    showToast(copied > 0 ? `Đã sao chép ${copied} công việc từ hôm qua` : 'Toàn bộ việc hôm qua đã có trong ngày này.');
+  }
+
+  function clearSelectedDayTasks() {
+    const dayTasks = getTasksForDate(selectedDate);
+    if (dayTasks.length === 0) {
+      showToast('Ngày này hiện không có công việc nào.');
+      return;
+    }
+    const confirmed = window.confirm(`Xóa toàn bộ ${dayTasks.length} công việc của ngày ${U.formatShortDate(selectedDate)}?`);
+    if (!confirmed) return;
+    pushUndoSnapshot();
+    S.setTasksForDate(state, selectedDate, []);
+    persist();
+    closeTemplatesModal();
+    renderAll();
+    showToast('Đã xóa toàn bộ công việc trong ngày', { undo: true });
+  }
+
+  function openAnalyticsModal() {
+    const weekKeys = U.getWeekDateKeys(selectedDate);
+    const today = U.getTodayKey();
+
+    let weekTotalTasks = 0;
+    let weekDoneTasks = 0;
+    let weekPlannedMins = 0;
+    let weekFocusMins = 0;
+    let weekPomos = 0;
+    const catMins = {};
+    S.CATEGORIES.forEach(c => { catMins[c.id] = 0; });
+
+    const dailyStats = weekKeys.map(key => {
+      const tasks = getTasksForDate(key);
+      const total = tasks.length;
+      const done = tasks.filter(t => t.completed).length;
+      const mins = tasks.reduce((s, t) => s + (Number(t.duration) || 30), 0);
+      const meta = state.days[key] || { focusMinutes: 0, pomoSessions: 0 };
+
+      weekTotalTasks += total;
+      weekDoneTasks += done;
+      weekPlannedMins += mins;
+      weekFocusMins += meta.focusMinutes || 0;
+      weekPomos += meta.pomoSessions || 0;
+
+      tasks.forEach(t => {
+        if (catMins[t.category] != null) catMins[t.category] += Number(t.duration) || 30;
+      });
+
+      return { key, total, done, mins };
+    });
+
+    const completionRate = weekTotalTasks > 0 ? Math.round((weekDoneTasks / weekTotalTasks) * 100) : 0;
+    const maxTasksInDay = Math.max(4, ...dailyStats.map(d => d.total));
+    const maxCatMins = Math.max(60, ...Object.values(catMins));
+    const rangeLabel = `${U.formatShortDate(weekKeys[0])} – ${U.formatShortDate(weekKeys[6])}`;
+
+    els.analyticsContent.innerHTML = `
+      <p class="modal-desc">Tổng quan hiệu suất tuần <strong>${rangeLabel}</strong></p>
+      <div class="stats-kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Tỷ lệ hoàn thành</div>
+          <div class="kpi-value">${completionRate}%</div>
+          <div class="kpi-sub">${weekDoneTasks} / ${weekTotalTasks} công việc</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Thời gian lên kế hoạch</div>
+          <div class="kpi-value">${U.formatDurationCompact(weekPlannedMins)}</div>
+          <div class="kpi-sub">Trung bình ${U.formatDurationCompact(Math.round(weekPlannedMins / 7))}/ngày</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Tập trung Pomodoro</div>
+          <div class="kpi-value">${weekFocusMins}p</div>
+          <div class="kpi-sub">${weekPomos} phiên đã hoàn thành</div>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-title">Công việc hoàn thành từng ngày trong tuần</div>
+        <div class="weekly-bars">
+          ${dailyStats.map(d => {
+            const totalH = Math.round((d.total / maxTasksInDay) * 100);
+            const dt = U.parseDateKey(d.key);
+            return `
+              <div class="weekly-bar-col">
+                <span class="weekly-bar-val">${d.done}/${d.total}</span>
+                <div class="weekly-bar-track" title="${U.formatShortDate(d.key)}: ${d.done}/${d.total} hoàn thành">
+                  <div class="weekly-bar-fill" style="height:${totalH}%;opacity:0.25;position:absolute;bottom:0;left:0;right:0"></div>
+                  <div class="weekly-bar-fill is-done-fill" style="height:${Math.round((d.done / maxTasksInDay) * 100)}%;position:relative;z-index:1"></div>
+                </div>
+                <span class="weekly-bar-day ${d.key === today ? 'is-today' : ''}">${U.getWeekdayShort(d.key)} ${dt.getDate()}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-title">Phân bổ thời gian theo danh mục</div>
+        <div class="cat-breakdown-list">
+          ${S.CATEGORIES.map(c => {
+            const mins = catMins[c.id] || 0;
+            const pct = Math.round((mins / maxCatMins) * 100);
+            return `
+              <div class="cat-breakdown-row">
+                <span class="legend-item">
+                  <span class="cat-swatch" style="background:${c.color}"></span>
+                  <span>${U.escapeHtml(c.name)}</span>
+                </span>
+                <div class="cat-breakdown-bar-bg">
+                  <div class="cat-breakdown-bar-fill" style="width:${pct}%;background:${c.color}"></div>
+                </div>
+                <span class="cat-breakdown-hours">${mins > 0 ? U.formatDurationCompact(mins) : '0p'}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    els.analyticsModalOverlay.hidden = false;
+    els.analyticsModalOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeAnalyticsModal() {
+    els.analyticsModalOverlay.hidden = true;
+    els.analyticsModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  // =========================================================================
+  // EXPORT / IMPORT JSON BACKUP (FULL 365 DAYS)
+  // =========================================================================
+  function exportDataAsJson() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nhip-ngay-365-backup-${U.getTodayKey()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Đã xuất file sao lưu toàn bộ 365 ngày (JSON)');
+  }
+
+  function handleImportFile(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const clean = S.normalizeState(parsed);
+        if (!clean) {
+          showToast('File JSON không đúng định dạng của Nhịp Ngày.');
+          return;
+        }
+        pushUndoSnapshot();
+        state = clean;
+        persist();
+        applyTheme();
+        applySoundIcon();
+        renderAll();
+        const stats = S.computeStorageStats(state);
+        showToast(`Đã khôi phục ${stats.totalTasks} công việc (${stats.totalDaysWithTasks} ngày)!`, { undo: true });
+      } catch (_) {
+        showToast('Không thể đọc file JSON. Vui lòng kiểm tra lại.');
+      } finally {
+        els.importFileInput.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // =========================================================================
+  // MOBILE SIDEBAR & TABS
+  // =========================================================================
+  function openMobileSidebar() {
+    els.sidebar.classList.add('open');
+    els.sidebarBackdrop.classList.add('open');
+  }
+
+  function closeMobileSidebar() {
+    els.sidebar.classList.remove('open');
+    els.sidebarBackdrop.classList.remove('open');
+  }
+
+  function switchMobileTab(paneName) {
+    document.querySelectorAll('.mobile-tab').forEach(tab => {
+      const active = tab.dataset.pane === paneName;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('[data-pane-content]').forEach(panel => {
+      panel.classList.toggle('active-pane', panel.dataset.paneContent === paneName);
+    });
+  }
+
+  // =========================================================================
+  // EVENT BINDINGS
+  // =========================================================================
+  function bindEvents() {
+    els.openSidebarBtn.addEventListener('click', openMobileSidebar);
+    els.closeSidebarBtn.addEventListener('click', closeMobileSidebar);
+    els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+
+    els.prevMonthBtn.addEventListener('click', () => {
+      calViewMonth -= 1;
+      if (calViewMonth < 0) { calViewMonth = 11; calViewYear -= 1; }
+      renderMiniCalendar();
+    });
+    els.nextMonthBtn.addEventListener('click', () => {
+      calViewMonth += 1;
+      if (calViewMonth > 11) { calViewMonth = 0; calViewYear += 1; }
+      renderMiniCalendar();
+    });
+    els.miniCalGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cal-date]');
+      if (btn) selectDate(btn.dataset.calDate);
+    });
+
+    els.categoryFilterList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat]');
+      if (!btn) return;
+      categoryFilter = btn.dataset.cat;
+      renderSidebarMetrics();
+      renderTimelineBlocks();
+      renderTaskList();
+    });
+
+    els.prevDayBtn.addEventListener('click', () => selectDate(U.addDays(selectedDate, -1)));
+    els.nextDayBtn.addEventListener('click', () => selectDate(U.addDays(selectedDate, 1)));
+    els.goTodayBtn.addEventListener('click', () => {
+      selectDate(U.getTodayKey());
+      scrollToCurrentOrMorning();
+    });
+
+    els.weekStrip.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-date]');
+      if (pill) selectDate(pill.dataset.date);
+    });
+
+    els.themeToggleBtn.addEventListener('click', () => {
+      state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+      persist();
+      applyTheme();
+      renderTimelineBlocks();
+    });
+
+    els.soundToggleBtn.addEventListener('click', () => {
+      state.settings.soundEnabled = state.settings.soundEnabled === false;
+      persist();
+      applySoundIcon();
+      showToast(state.settings.soundEnabled ? 'Đã bật âm báo' : 'Đã tắt âm báo');
+    });
+
+    els.topbarPropagateBtn.addEventListener('click', openPropagateModal);
+    els.newTaskBtn.addEventListener('click', () => openTaskModal());
+
+    els.scrollToNowBtn.addEventListener('click', () => {
+      if (selectedDate !== U.getTodayKey()) {
+        selectDate(U.getTodayKey());
+      }
+      scrollToCurrentOrMorning(true);
+    });
+
+    els.quickAddForm.addEventListener('submit', handleQuickAdd);
+
+    els.taskStatusFilter.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      statusFilter = btn.dataset.filter;
+      els.taskStatusFilter.querySelectorAll('.seg-btn').forEach(b => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderTaskList();
+    });
+
+    els.taskSearchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderTaskList();
+    });
+
+    els.taskSortSelect.addEventListener('change', (e) => {
+      sortBy = e.target.value;
+      renderTaskList();
+    });
+
+    els.taskListContainer.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-action]');
+      if (!target) return;
+      const action = target.dataset.action;
+      const taskId = target.dataset.taskId;
+      if (action === 'toggle-done') {
+        toggleTaskDone(taskId);
+      } else if (action === 'edit-task') {
+        const found = findTaskById(taskId);
+        if (found) openTaskModal({ task: found.task });
+      } else if (action === 'delete-task') {
+        deleteTask(taskId);
+      } else if (action === 'focus-task') {
+        focusTaskInPomodoro(taskId);
+      }
+    });
+
+    // Task Modal events
+    els.taskScheduledCheck.addEventListener('change', syncTimeFieldsVisibility);
+    els.taskScopeSelect.addEventListener('change', updateTaskScopeHint);
+    els.taskDateInput.addEventListener('change', updateTaskScopeHint);
+    els.taskForm.addEventListener('submit', handleTaskFormSubmit);
+    els.closeTaskModalBtn.addEventListener('click', closeTaskModal);
+    els.cancelTaskModalBtn.addEventListener('click', closeTaskModal);
+    els.deleteTaskBtn.addEventListener('click', () => {
+      const id = els.taskIdInput.value;
+      if (id) {
+        closeTaskModal();
+        deleteTask(id);
+      }
+    });
+    els.taskModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.taskModalOverlay) closeTaskModal();
+    });
+
+    // Floating Smart Proposal Banner events
+    els.proposalBanner.addEventListener('mouseenter', () => { proposalHovered = true; });
+    els.proposalBanner.addEventListener('mouseleave', () => {
+      proposalHovered = false;
+      resetProposalAutoHide();
+    });
+    els.proposalApplyAllBtn.addEventListener('click', () => {
+      if (activeProposal && activeProposal.type === 'full-day') {
+        const date = activeProposal.date;
+        hideProposalBanner();
+        const count = propagateFullDaySchedule(date, 'all-following', S.getPropagationEndDate(state, date), 'overwrite');
+        renderAll();
+        showToast(`Đã áp dụng toàn bộ lịch ngày ${U.formatShortDate(date)} cho ${count} ngày tiếp theo!`, { undo: true });
+      } else {
+        executeProposal('all-following');
+      }
+    });
+    els.proposalApplyWeekdayBtn.addEventListener('click', () => {
+      if (activeProposal && activeProposal.type === 'full-day') {
+        const date = activeProposal.date;
+        hideProposalBanner();
+        const count = propagateFullDaySchedule(date, 'same-weekday', S.getPropagationEndDate(state, date), 'overwrite');
+        renderAll();
+        showToast(`Đã áp dụng lịch ngày này cho ${count} ngày ${U.getWeekdayFull(date)} tiếp theo!`, { undo: true });
+      } else {
+        executeProposal('same-weekday');
+      }
+    });
+    els.proposalOpenFullDayBtn.addEventListener('click', openPropagateModal);
+    els.proposalDismissBtn.addEventListener('click', hideProposalBanner);
+
+    // Full-Day Propagate Modal events
+    els.openPropagateBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      openPropagateModal();
+    });
+    els.closePropagateModalBtn.addEventListener('click', closePropagateModal);
+    els.cancelPropagateModalBtn.addEventListener('click', closePropagateModal);
+    els.propagateModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.propagateModalOverlay) closePropagateModal();
+    });
+    els.propagateScopeSelect.addEventListener('change', updatePropagatePreview);
+    els.propagateEndDateInput.addEventListener('change', updatePropagatePreview);
+    els.propagateForm.addEventListener('submit', handlePropagateFormSubmit);
+
+    // 365-Day Year Overview Modal events
+    els.openYearMapBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      openYearMapModal();
+    });
+    els.closeYearMapModalBtn.addEventListener('click', closeYearMapModal);
+    els.yearMapModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.yearMapModalOverlay) closeYearMapModal();
+    });
+    els.cycleStartDateInput.addEventListener('change', (e) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+        state.planCycle.startDate = e.target.value;
+        persist();
+        renderYearMapContent();
+        showToast(`Đã đặt ngày bắt đầu chu kỳ 365 ngày là ${U.formatShortDate(e.target.value)}`);
+      }
+    });
+    els.fillYearFromCurrentBtn.addEventListener('click', () => {
+      closeYearMapModal();
+      openPropagateModal();
+    });
+    els.yearMonthsGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-year-date]');
+      if (!btn) return;
+      closeYearMapModal();
+      selectDate(btn.dataset.yearDate);
+    });
+
+    // Storage & Vercel Cloud Sync Modal events
+    els.openSyncModalBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      openSyncModal();
+    });
+    els.closeSyncModalBtn.addEventListener('click', closeSyncModal);
+    els.syncModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.syncModalOverlay) closeSyncModal();
+    });
+    els.saveSyncKeyBtn.addEventListener('click', handleSaveSyncSettings);
+    els.cloudPushBtn.addEventListener('click', handleManualCloudPush);
+    els.cloudPullBtn.addEventListener('click', handleManualCloudPull);
+
+    // Pomodoro events
+    document.querySelectorAll('.pomo-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setPomoMode(btn.dataset.mode, Number(btn.dataset.minutes));
+      });
+    });
+    els.pomoStartPauseBtn.addEventListener('click', togglePomoStartPause);
+    els.pomoResetBtn.addEventListener('click', () => {
+      stopPomoInterval();
+      pomo.running = false;
+      pomo.remainingSeconds = pomo.totalSeconds;
+      renderPomoDisplay();
+    });
+    els.pomoTaskSelect.addEventListener('change', (e) => {
+      pomo.linkedTaskId = e.target.value;
+    });
+
+    // Daily Reflection events
+    els.moodButtons.addEventListener('click', (e) => {
+      const btn = e.target.closest('.mood-btn');
+      if (!btn) return;
+      const meta = S.getDayMeta(state, selectedDate);
+      const val = Number(btn.dataset.mood);
+      meta.mood = meta.mood === val ? 0 : val;
+      persist();
+      renderDailyReflection();
+    });
+    els.dailyIntentionInput.addEventListener('input', scheduleReflectionSave);
+    els.dailyReflectionInput.addEventListener('input', scheduleReflectionSave);
+
+    // Templates, Rollover, Analytics, Export/Import
+    els.openTemplatesBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      openTemplatesModal();
+    });
+    els.closeTemplatesModalBtn.addEventListener('click', closeTemplatesModal);
+    els.templatesModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.templatesModalOverlay) closeTemplatesModal();
+    });
+    els.templateGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-apply-template]');
+      if (btn) applyTemplate(btn.dataset.applyTemplate);
+    });
+    els.copyYesterdayScheduleBtn.addEventListener('click', copyYesterdaySchedule);
+    els.clearDayTasksBtn.addEventListener('click', clearSelectedDayTasks);
+
+    els.rolloverBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      rolloverUnfinishedFromPreviousDay();
+    });
+
+    els.openAnalyticsBtn.addEventListener('click', () => {
+      closeMobileSidebar();
+      openAnalyticsModal();
+    });
+    els.closeAnalyticsModalBtn.addEventListener('click', closeAnalyticsModal);
+    els.analyticsModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.analyticsModalOverlay) closeAnalyticsModal();
+    });
+
+    els.exportDataBtn.addEventListener('click', exportDataAsJson);
+    els.importDataBtn.addEventListener('click', () => els.importFileInput.click());
+    els.importFileInput.addEventListener('change', handleImportFile);
+
+    document.querySelectorAll('.mobile-tab').forEach(tab => {
+      tab.addEventListener('click', () => switchMobileTab(tab.dataset.pane));
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (e.key === 'Escape') {
+        closeTaskModal();
+        closeTemplatesModal();
+        closeAnalyticsModal();
+        closePropagateModal();
+        closeYearMapModal();
+        closeSyncModal();
+        closeMobileSidebar();
+        hideProposalBanner();
+        return;
+      }
+
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const anyModalOpen =
+        !els.taskModalOverlay.hidden ||
+        !els.templatesModalOverlay.hidden ||
+        !els.analyticsModalOverlay.hidden ||
+        !els.propagateModalOverlay.hidden ||
+        !els.yearMapModalOverlay.hidden ||
+        !els.syncModalOverlay.hidden;
+      if (anyModalOpen) return;
+
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        openTaskModal();
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        selectDate(U.getTodayKey());
+        scrollToCurrentOrMorning();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        selectDate(U.addDays(selectedDate, -1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        selectDate(U.addDays(selectedDate, 1));
+      }
+    });
+  }
+
+  // =========================================================================
+  // INITIALIZATION
+  // =========================================================================
+  async function init() {
+    populateCategorySelect();
+    buildTimelineGridOnce();
+    setupTimelineInteractions();
+    bindEvents();
+
+    state = await S.loadStateAsync();
+    applyTheme();
+    applySoundIcon();
+    renderAll();
+    renderPomoDisplay();
+
+    requestAnimationFrame(() => scrollToCurrentOrMorning());
+    setInterval(updateNowIndicator, 20000);
+
+    // Probe optional Vercel Cloud Sync endpoint asynchronously without blocking UI
+    const res = await S.checkCloudStatus();
+    cloudStatus.checked = true;
+    cloudStatus.available = res.available;
+    cloudStatus.cloudConfigured = res.cloudConfigured;
+    cloudStatus.provider = res.provider || 'none';
+    renderSyncBadge();
+
+    // Auto-pull newer cloud snapshot on startup if user enabled Cloud Sync
+    if (cloudStatus.cloudConfigured && state.settings.syncKey && state.settings.autoSync) {
+      try {
+        const remote = await S.pullFromCloud(state.settings.syncKey);
+        if (remote.found && remote.state && remote.state.updatedAt > (state.updatedAt || 0)) {
+          const keepKey = state.settings.syncKey;
+          const keepAuto = state.settings.autoSync;
+          state = remote.state;
+          state.settings.syncKey = keepKey;
+          state.settings.autoSync = keepAuto;
+          await S.saveStateAsync(state);
+          applyTheme();
+          applySoundIcon();
+          renderAll();
+          showToast('Đã tự động đồng bộ bản lịch mới nhất từ Cloud Vercel.');
+        }
+        cloudStatus.state = 'synced';
+        cloudStatus.lastSyncedAt = Date.now();
+        renderSyncBadge();
+      } catch (_) {
+        cloudStatus.state = 'error';
+        renderSyncBadge();
+      }
+    }
+  }
+
+  init();
+})(window);

@@ -1,0 +1,9 @@
+{
+  "name": "nhip-ngay-365",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Ứng dụng web quản lý thời gian từng ngày cho cả 365 ngày — hỗ trợ IndexedDB và đồng bộ Vercel Upstash Redis.",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

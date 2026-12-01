@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhịp Ngày — Quản lý thời gian từng ngày</title>
+  <meta name="description" content="Ứng dụng web quản lý thời gian từng ngày: lập lịch theo khung giờ, danh sách công việc, bộ đếm Pomodoro và thống kê hiệu suất cá nhân." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar" id="sidebar" aria-label="Điều hướng và lịch tháng">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="2" />
+              <path d="M12 7V12L15.5 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Nhịp Ngày</span>
+            <span class="brand-sub">Quản lý từng ngày</span>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="closeSidebarBtn" aria-label="Đóng thanh bên">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Mini Calendar -->
+      <section class="sidebar-card mini-calendar" aria-label="Lịch tháng">
+        <div class="mini-cal-header">
+          <h2 class="mini-cal-title" id="miniCalMonthLabel">Tháng 12, 2026</h2>
+          <div class="mini-cal-nav">
+            <button class="icon-btn sm" id="prevMonthBtn" title="Tháng trước" aria-label="Tháng trước">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button class="icon-btn sm" id="nextMonthBtn" title="Tháng sau" aria-label="Tháng sau">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="mini-cal-weekdays">
+          <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+        </div>
+        <div class="mini-cal-grid" id="miniCalGrid"></div>
+      </section>
+
+      <!-- Daily Overview Ring -->
+      <section class="sidebar-card daily-ring-card" aria-label="Tiến độ trong ngày">
+        <div class="ring-wrapper">
+          <svg class="progress-ring" width="76" height="76" viewBox="0 0 76 76">
+            <circle class="ring-track" cx="38" cy="38" r="31" />
+            <circle class="ring-fill" id="dailyRingFill" cx="38" cy="38" r="31" stroke-dasharray="194.78" stroke-dashoffset="194.78" />
+          </svg>
+          <div class="ring-center">
+            <span class="ring-percent" id="dailyPercentLabel">0%</span>
+          </div>
+        </div>
+        <div class="ring-metrics">
+          <div class="ring-metric-title">Tiến độ ngày</div>
+          <div class="ring-metric-row">
+            <span>Hoàn thành</span>
+            <strong id="completedCountLabel">0 / 0</strong>
+          </div>
+          <div class="ring-metric-row">
+            <span>Đã xếp lịch</span>
+            <strong id="plannedHoursLabel">0g 0p</strong>
+          </div>
+          <div class="ring-metric-row">
+            <span>Tập trung</span>
+            <strong id="focusedMinutesLabel">0 phút</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Category Filter -->
+      <section class="sidebar-section" aria-label="Lọc theo danh mục">
+        <div class="section-caption">DANH MỤC</div>
+        <div class="category-list" id="categoryFilterList"></div>
+      </section>
+
+      <!-- Quick Templates & Data Tools -->
+      <section class="sidebar-section sidebar-footer-tools">
+        <div class="section-caption">QUẢN LÝ 365 NGÀY & TIỆN ÍCH</div>
+        <button class="sidebar-action-btn" id="openYearMapBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+          <span>Bản đồ 365 ngày</span>
+          <span class="sidebar-pill" id="yearProgressPill">0/365</span>
+        </button>
+        <button class="sidebar-action-btn" id="openPropagateBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+          <span>Áp dụng lịch cho ngày sau</span>
+        </button>
+        <button class="sidebar-action-btn" id="openTemplatesBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Mẫu lịch trình ngày</span>
+        </button>
+        <button class="sidebar-action-btn" id="rolloverBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/></svg>
+          <span>Chuyển việc dở từ hôm qua</span>
+        </button>
+        <button class="sidebar-action-btn" id="openAnalyticsBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>Thống kê tuần</span>
+        </button>
+        <button class="sidebar-action-btn sync-status-btn" id="openSyncModalBtn">
+          <span class="sync-dot" id="sidebarSyncDot"></span>
+          <span id="sidebarSyncLabel">Lưu 365 ngày (IndexedDB)</span>
+        </button>
+        <div class="data-io-row">
+          <button class="btn-subtle sm" id="exportDataBtn" title="Sao lưu toàn bộ 365 ngày ra file JSON">Xuất JSON</button>
+          <button class="btn-subtle sm" id="importDataBtn" title="Khôi phục dữ liệu từ file JSON">Nhập JSON</button>
+          <input type="file" id="importFileInput" accept="application/json" hidden />
+        </div>
+      </section>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="openSidebarBtn" aria-label="Mở menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+          </button>
+          <div class="date-heading-group">
+            <div class="date-title-row">
+              <h1 class="current-date-title" id="currentDateTitle">Thứ Ba, 01 tháng 12, 2026</h1>
+              <span class="today-pill" id="todayBadge" hidden>Hôm nay</span>
+            </div>
+            <p class="date-subtitle" id="dateSubtitle">Lên kế hoạch rõ ràng cho từng giờ trong ngày.</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="day-nav-group" role="group" aria-label="Điều hướng ngày">
+            <button class="icon-btn" id="prevDayBtn" title="Ngày trước (Phím ←)" aria-label="Ngày trước">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button class="btn-ghost sm" id="goTodayBtn" title="Về hôm nay (Phím T)">Hôm nay</button>
+            <button class="icon-btn" id="nextDayBtn" title="Ngày sau (Phím →)" aria-label="Ngày sau">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+          </div>
+
+          <div class="topbar-divider"></div>
+
+          <button class="icon-btn" id="soundToggleBtn" title="Bật/tắt âm báo" aria-label="Bật hoặc tắt âm báo">
+            <svg class="icon-sound-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg class="icon-sound-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+
+          <button class="icon-btn" id="themeToggleBtn" title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện sáng tối">
+            <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+
+          <button class="btn-subtle sm topbar-propagate-btn" id="topbarPropagateBtn" title="Áp dụng lịch ngày đang xem cho tất cả các ngày tiếp theo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/></svg>
+            <span>Áp dụng ngày sau</span>
+          </button>
+
+          <button class="btn-primary" id="newTaskBtn" title="Thêm công việc mới (Phím N)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Thêm việc</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- 7-Day Week Strip -->
+      <nav class="week-strip" id="weekStrip" aria-label="Các ngày trong tuần"></nav>
+
+      <!-- Mobile View Switcher -->
+      <div class="mobile-tabs" role="tablist">
+        <button class="mobile-tab active" data-pane="timeline" role="tab" aria-selected="true">Lịch giờ</button>
+        <button class="mobile-tab" data-pane="tasks" role="tab" aria-selected="false">Công việc</button>
+        <button class="mobile-tab" data-pane="focus" role="tab" aria-selected="false">Tập trung & Ghi chú</button>
+      </div>
+
+      <!-- 3-Column Workspace -->
+      <div class="workspace-grid">
+        <!-- COLUMN 1: INTERACTIVE HOURLY TIMELINE -->
+        <section class="panel timeline-panel active-pane" data-pane-content="timeline" aria-label="Lịch trình theo khung giờ">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">Lịch trình theo giờ</h2>
+              <span class="panel-hint">Nhấp khung giờ để thêm • Kéo thả để đổi giờ</span>
+            </div>
+            <div class="timeline-controls">
+              <span class="live-clock" id="liveClock">--:--</span>
+              <button class="btn-subtle sm" id="scrollToNowBtn" title="Cuộn tới giờ hiện tại">Tới hiện tại</button>
+            </div>
+          </div>
+
+          <div class="timeline-scroll" id="timelineScroll">
+            <div class="timeline-canvas" id="timelineCanvas">
+              <!-- Hours Grid -->
+              <div class="timeline-hours" id="timelineHours"></div>
+              <!-- Blocks Layer -->
+              <div class="timeline-blocks-layer" id="timelineBlocksLayer"></div>
+              <!-- Current Time Indicator -->
+              <div class="now-indicator" id="nowIndicator" hidden>
+                <span class="now-dot"></span>
+                <span class="now-line"></span>
+              </div>
+              <!-- Drop preview ghost -->
+              <div class="drop-ghost" id="dropGhost" hidden>
+                <span class="drop-ghost-time" id="dropGhostTime">09:00</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUMN 2: DAILY TASK LIST & UNSCHEDULED BACKLOG -->
+        <section class="panel tasks-panel" data-pane-content="tasks" aria-label="Danh sách công việc trong ngày">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">Việc trong ngày</h2>
+              <span class="badge-count" id="taskTotalBadge">0</span>
+            </div>
+            <div class="segmented-control" id="taskStatusFilter" role="tablist">
+              <button class="seg-btn active" data-filter="all">Tất cả</button>
+              <button class="seg-btn" data-filter="todo">Chưa xong</button>
+              <button class="seg-btn" data-filter="done">Đã xong</button>
+            </div>
+          </div>
+
+          <!-- Quick Capture -->
+          <form class="quick-add-form" id="quickAddForm">
+            <input
+              type="text"
+              id="quickAddInput"
+              class="quick-add-input"
+              placeholder="+ Nhập nhanh việc cần làm rồi nhấn Enter..."
+              autocomplete="off"
+              maxlength="140"
+            />
+            <button type="submit" class="quick-add-submit" aria-label="Thêm nhanh">Thêm</button>
+          </form>
+
+          <!-- Search within day -->
+          <div class="task-search-row">
+            <div class="search-input-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+              <input type="search" id="taskSearchInput" placeholder="Tìm công việc..." autocomplete="off" />
+            </div>
+            <select id="taskSortSelect" class="compact-select" aria-label="Sắp xếp">
+              <option value="time">Theo giờ</option>
+              <option value="priority">Theo ưu tiên</option>
+              <option value="status">Chưa xong trước</option>
+            </select>
+          </div>
+
+          <!-- Scrollable Task Sections -->
+          <div class="tasks-scroll" id="tasksScroll">
+            <!-- Top Priorities / Unscheduled / Scheduled groups rendered dynamically -->
+            <div id="taskListContainer"></div>
+          </div>
+
+          <!-- Category Distribution Mini Bar -->
+          <div class="panel-footer category-bar-footer">
+            <div class="cat-bar-header">
+              <span>Phân bổ thời gian hôm nay</span>
+              <span id="catBarTotalText">0 giờ</span>
+            </div>
+            <div class="stacked-bar" id="dailyCategoryBar"></div>
+            <div class="cat-bar-legend" id="dailyCategoryLegend"></div>
+          </div>
+        </section>
+
+        <!-- COLUMN 3: FOCUS POMODORO & DAILY REFLECTION -->
+        <section class="panel focus-panel" data-pane-content="focus" aria-label="Tập trung và ghi chú cuối ngày">
+          <!-- Pomodoro Widget -->
+          <div class="subpanel pomodoro-card">
+            <div class="subpanel-header">
+              <h2 class="panel-title">Bộ đếm tập trung</h2>
+              <span class="pomo-session-badge" id="pomoSessionCount">0 phiên hôm nay</span>
+            </div>
+
+            <div class="pomo-modes" role="tablist">
+              <button class="pomo-mode-btn active" data-mode="focus" data-minutes="25">Tập trung 25p</button>
+              <button class="pomo-mode-btn" data-mode="deep" data-minutes="50">Chuyên sâu 50p</button>
+              <button class="pomo-mode-btn" data-mode="short" data-minutes="5">Nghỉ 5p</button>
+              <button class="pomo-mode-btn" data-mode="long" data-minutes="15">Nghỉ 15p</button>
+            </div>
+
+            <div class="pomo-timer-display">
+              <svg class="pomo-ring" width="144" height="144" viewBox="0 0 144 144">
+                <circle class="pomo-ring-track" cx="72" cy="72" r="62" />
+                <circle class="pomo-ring-fill" id="pomoRingFill" cx="72" cy="72" r="62" stroke-dasharray="389.56" stroke-dashoffset="0" />
+              </svg>
+              <div class="pomo-readout">
+                <div class="pomo-time" id="pomoTimeDisplay">25:00</div>
+                <div class="pomo-status-text" id="pomoStatusText">Sẵn sàng bắt đầu</div>
+              </div>
+            </div>
+
+            <div class="pomo-linked-task" id="pomoLinkedTask">
+              <span class="pomo-linked-label">Đang tập trung:</span>
+              <select id="pomoTaskSelect" class="pomo-task-select" aria-label="Chọn việc để tập trung">
+                <option value="">— Chọn công việc (tùy chọn) —</option>
+              </select>
+            </div>
+
+            <div class="pomo-controls">
+              <button class="btn-primary pomo-main-btn" id="pomoStartPauseBtn">Bắt đầu</button>
+              <button class="btn-subtle" id="pomoResetBtn" title="Đặt lại">Đặt lại</button>
+            </div>
+          </div>
+
+          <!-- Daily Intention & Reflection -->
+          <div class="subpanel reflection-card">
+            <div class="subpanel-header">
+              <h2 class="panel-title">Nhật ký & Đánh giá ngày</h2>
+              <span class="save-indicator" id="noteSaveIndicator">Đã lưu</span>
+            </div>
+
+            <div class="mood-picker-block">
+              <label class="field-label">Năng lượng / Tâm trạng hôm nay</label>
+              <div class="mood-buttons" id="moodButtons" role="group" aria-label="Chọn tâm trạng">
+                <button type="button" class="mood-btn" data-mood="1" title="Mệt mỏi">😫<span>Mệt</span></button>
+                <button type="button" class="mood-btn" data-mood="2" title="Hơi uể oải">😕<span>Chậm</span></button>
+                <button type="button" class="mood-btn" data-mood="3" title="Bình thường">🙂<span>Ổn</span></button>
+                <button type="button" class="mood-btn" data-mood="4" title="Tập trung tốt">😊<span>Tốt</span></button>
+                <button type="button" class="mood-btn" data-mood="5" title="Rất hiệu suất">🔥<span>Đỉnh</span></button>
+              </div>
+            </div>
+
+            <div class="note-field">
+              <label class="field-label" for="dailyIntentionInput">Trọng tâm số 1 hôm nay</label>
+              <input
+                type="text"
+                id="dailyIntentionInput"
+                class="text-input"
+                placeholder="Nếu chỉ hoàn thành 1 điều hôm nay, đó là gì?"
+                maxlength="160"
+              />
+            </div>
+
+            <div class="note-field flex-grow-field">
+              <label class="field-label" for="dailyReflectionInput">Ghi chú & Tổng kết cuối ngày</label>
+              <textarea
+                id="dailyReflectionInput"
+                class="textarea-input"
+                rows="4"
+                placeholder="Điều gì đã diễn ra tốt đẹp? Ngày mai cần điều chỉnh gì?"
+              ></textarea>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL: ADD / EDIT TASK -->
+  <div class="modal-overlay" id="taskModalOverlay" hidden aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+      <div class="modal-header">
+        <h3 id="taskModalTitle">Thêm công việc mới</h3>
+        <button class="icon-btn sm" id="closeTaskModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="taskForm" class="modal-body">
+        <input type="hidden" id="taskIdInput" />
+
+        <div class="form-group">
+          <label class="field-label" for="taskTitleInput">Tên công việc *</label>
+          <input type="text" id="taskTitleInput" class="text-input" placeholder="Ví dụ: Hoàn thiện báo cáo tuần..." required maxlength="140" />
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="field-label" for="taskDateInput">Ngày thực hiện</label>
+            <input type="date" id="taskDateInput" class="text-input" required />
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="taskCategoryInput">Danh mục</label>
+            <select id="taskCategoryInput" class="text-input"></select>
+          </div>
+        </div>
+
+        <div class="form-group schedule-toggle-box">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="taskScheduledCheck" checked />
+            <span>Xếp vào khung giờ cụ thể trên lịch trình</span>
+          </label>
+        </div>
+
+        <div class="form-row-2" id="timeFieldsRow">
+          <div class="form-group">
+            <label class="field-label" for="taskStartInput">Giờ bắt đầu</label>
+            <input type="time" id="taskStartInput" class="text-input mono-input" step="900" value="09:00" />
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="taskDurationInput">Thời lượng</label>
+            <select id="taskDurationInput" class="text-input">
+              <option value="15">15 phút</option>
+              <option value="30">30 phút</option>
+              <option value="45">45 phút</option>
+              <option value="60" selected>1 giờ</option>
+              <option value="90">1 giờ 30 phút</option>
+              <option value="120">2 giờ</option>
+              <option value="150">2 giờ 30 phút</option>
+              <option value="180">3 giờ</option>
+              <option value="240">4 giờ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="field-label" for="taskPriorityInput">Mức ưu tiên</label>
+            <select id="taskPriorityInput" class="text-input">
+              <option value="high">Cao (Quan trọng)</option>
+              <option value="medium" selected>Trung bình</option>
+              <option value="low">Thấp</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">Đánh dấu nổi bật</label>
+            <label class="checkbox-inline mit-check">
+              <input type="checkbox" id="taskHighlightInput" />
+              <span>Việc trọng tâm (MIT)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="field-label" for="taskNotesInput">Ghi chú chi tiết</label>
+          <textarea id="taskNotesInput" class="textarea-input" rows="2" placeholder="Thêm mô tả, danh sách mục tiêu nhỏ hoặc link tài liệu..."></textarea>
+        </div>
+
+        <div class="form-group scope-proposal-box">
+          <label class="field-label" for="taskScopeSelect">Phạm vi áp dụng thay đổi</label>
+          <select id="taskScopeSelect" class="text-input">
+            <option value="single">Chỉ ngày này</option>
+            <option value="all-following">Ngày này & tất cả các ngày tiếp theo (chu kỳ 365 ngày)</option>
+            <option value="same-weekday">Ngày này & tất cả các ngày cùng thứ trong 365 ngày</option>
+            <option value="next-30">Ngày này & 30 ngày tiếp theo</option>
+            <option value="next-7">Ngày này & 7 ngày tiếp theo</option>
+          </select>
+          <span class="scope-hint" id="taskScopeHint">Chỉ lưu cho ngày đang chọn, không ảnh hưởng các ngày khác.</span>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-danger-ghost" id="deleteTaskBtn" hidden>Xóa việc này</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn-subtle" id="cancelTaskModalBtn">Hủy</button>
+            <button type="submit" class="btn-primary" id="saveTaskBtn">Lưu công việc</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: DAILY TEMPLATES -->
+  <div class="modal-overlay" id="templatesModalOverlay" hidden aria-hidden="true">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="templatesModalTitle">
+      <div class="modal-header">
+        <h3 id="templatesModalTitle">Mẫu lịch trình từng ngày</h3>
+        <button class="icon-btn sm" id="closeTemplatesModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Áp dụng nhanh một khung lịch khoa học vào ngày đang chọn (<strong id="templateTargetDate"></strong>), hoặc sao chép lịch từ hôm qua.</p>
+        <div class="template-grid" id="templateGrid"></div>
+        <div class="template-extra-bar">
+          <button type="button" class="btn-subtle" id="copyYesterdayScheduleBtn">Sao chép toàn bộ lịch từ hôm qua</button>
+          <button type="button" class="btn-danger-ghost" id="clearDayTasksBtn">Xóa hết việc ngày này</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: WEEKLY ANALYTICS -->
+  <div class="modal-overlay" id="analyticsModalOverlay" hidden aria-hidden="true">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="analyticsModalTitle">
+      <div class="modal-header">
+        <h3 id="analyticsModalTitle">Thống kê hiệu suất tuần</h3>
+        <button class="icon-btn sm" id="closeAnalyticsModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="analyticsContent"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROPAGATE FULL DAY TO FOLLOWING DAYS -->
+  <div class="modal-overlay" id="propagateModalOverlay" hidden aria-hidden="true">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="propagateModalTitle">
+      <div class="modal-header">
+        <h3 id="propagateModalTitle">Áp dụng lịch ngày này cho các ngày tiếp theo</h3>
+        <button class="icon-btn sm" id="closePropagateModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="propagateForm" class="modal-body">
+        <p class="modal-desc">
+          Sao chép toàn bộ khung lịch của ngày <strong id="propagateSourceDateLabel"></strong>
+          (<strong id="propagateSourceCountLabel">0 công việc</strong>) sang các ngày tiếp theo.
+          Các ngày trong quá khứ hoàn toàn được giữ nguyên.
+        </p>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="field-label" for="propagateScopeSelect">Chọn nhóm ngày tiếp theo</label>
+            <select id="propagateScopeSelect" class="text-input">
+              <option value="all-following">Tất cả các ngày tiếp theo (hết 365 ngày)</option>
+              <option value="same-weekday">Chỉ các ngày cùng thứ trong 365 ngày</option>
+              <option value="weekdays">Chỉ ngày trong tuần (T2 – T6)</option>
+              <option value="weekends">Chỉ ngày cuối tuần (T7 – CN)</option>
+              <option value="custom">Tùy chọn đến ngày cụ thể</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="propagateEndDateInput">Áp dụng đến ngày</label>
+            <input type="date" id="propagateEndDateInput" class="text-input" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="field-label">Chế độ cập nhật các ngày tiếp theo</label>
+          <div class="radio-card-grid">
+            <label class="radio-card">
+              <input type="radio" name="propagateMode" value="overwrite" checked />
+              <div>
+                <strong>Ghi đè lịch tương lai</strong>
+                <span>Thay toàn bộ lịch trình các ngày đích bằng đúng khung lịch ngày này (đặt lại trạng thái chưa xong).</span>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="propagateMode" value="smart-merge" />
+              <div>
+                <strong>Cập nhật thông minh (Giữ việc riêng)</strong>
+                <span>Cập nhật giờ/tên các việc trùng chuỗi và thêm việc mới, nhưng giữ lại những việc riêng bạn đã tự thêm ở từng ngày.</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="propagate-preview-box" id="propagatePreviewBox"></div>
+
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button type="button" class="btn-subtle" id="cancelPropagateModalBtn">Hủy</button>
+            <button type="submit" class="btn-primary" id="confirmPropagateBtn">Áp dụng ngay</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: 365-DAY YEAR OVERVIEW & HEATMAP -->
+  <div class="modal-overlay" id="yearMapModalOverlay" hidden aria-hidden="true">
+    <div class="modal modal-xl" role="dialog" aria-modal="true" aria-labelledby="yearMapModalTitle">
+      <div class="modal-header">
+        <h3 id="yearMapModalTitle">Bản đồ quản lý 365 ngày</h3>
+        <button class="icon-btn sm" id="closeYearMapModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="yearMapBody">
+        <div class="year-toolbar">
+          <div class="year-cycle-picker">
+            <label class="field-label" for="cycleStartDateInput">Ngày bắt đầu chu kỳ 365 ngày:</label>
+            <input type="date" id="cycleStartDateInput" class="text-input compact-date-input" />
+          </div>
+          <button type="button" class="btn-primary sm" id="fillYearFromCurrentBtn">Áp dụng lịch ngày đang chọn cho cả 365 ngày</button>
+        </div>
+        <div class="stats-kpi-grid" id="yearKpiGrid"></div>
+        <div class="year-heatmap-legend">
+          <span>Nhấp vào bất kỳ ngày nào để mở và chỉnh sửa riêng ngày đó.</span>
+          <div class="heatmap-scale">
+            <span>Trống</span>
+            <span class="hm-swatch lv0"></span>
+            <span class="hm-swatch lv1"></span>
+            <span class="hm-swatch lv2"></span>
+            <span class="hm-swatch lv3"></span>
+            <span class="hm-swatch lv-done"></span>
+            <span>Hoàn thành</span>
+          </div>
+        </div>
+        <div class="year-months-grid" id="yearMonthsGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: STORAGE 365 DAYS & VERCEL CLOUD SYNC -->
+  <div class="modal-overlay" id="syncModalOverlay" hidden aria-hidden="true">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+      <div class="modal-header">
+        <h3 id="syncModalTitle">Lưu trữ 365 ngày & Đồng bộ Vercel Cloud</h3>
+        <button class="icon-btn sm" id="closeSyncModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="sync-status-card" id="syncStatusSummary"></div>
+
+        <div class="sync-section">
+          <h4 class="sync-section-title">Đồng bộ nhiều thiết bị qua Vercel API (<code>/api/sync</code>)</h4>
+          <p class="modal-desc">
+            Nhập một <strong>Mã đồng bộ cá nhân</strong> bí mật (tối thiểu 6 ký tự) dùng chung giữa máy tính và điện thoại.
+            Dữ liệu toàn bộ 365 ngày của bạn sẽ tự động đồng bộ an toàn lên Upstash Redis trên Vercel.
+          </p>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="field-label" for="syncKeyInput">Mã đồng bộ cá nhân (Sync Key)</label>
+              <input type="password" id="syncKeyInput" class="text-input" placeholder="Ví dụ: nhipngay-2026-cuatoi" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label class="field-label">Tự động đồng bộ</label>
+              <label class="checkbox-inline mit-check">
+                <input type="checkbox" id="autoSyncCheck" checked />
+                <span>Tự đẩy lên Cloud khi chỉnh sửa</span>
+              </label>
+            </div>
+          </div>
+          <div class="sync-action-row">
+            <button type="button" class="btn-primary sm" id="saveSyncKeyBtn">Lưu mã & Kiểm tra</button>
+            <button type="button" class="btn-subtle sm" id="cloudPushBtn">Đẩy 365 ngày lên Cloud</button>
+            <button type="button" class="btn-subtle sm" id="cloudPullBtn">Tải từ Cloud về máy</button>
+          </div>
+        </div>
+
+        <div class="sync-guide-box" id="vercelSetupGuide">
+          <strong>Hướng dẫn bật Cloud Sync miễn phí trên Vercel (chỉ 2 phút):</strong>
+          <ol>
+            <li>Đưa thư mục dự án này lên <strong>GitHub</strong> và import vào <strong>Vercel</strong> để deploy.</li>
+            <li>Trong trang dự án Vercel → chọn tab <strong>Storage</strong> → <strong>Create Database</strong> → chọn <strong>Upstash Redis</strong> (gói miễn phí 256MB, đủ lưu hơn 10 năm dữ liệu).</li>
+            <li>Bấm <strong>Connect Project</strong> rồi <strong>Redeploy</strong> — biến môi trường được gắn tự động, chức năng Đồng bộ Cloud sẽ kích hoạt ngay lập tức!</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING SMART PROPOSAL BANNER (Triggered after editing 1 day) -->
+  <div class="proposal-banner" id="proposalBanner" hidden role="region" aria-label="Đề xuất áp dụng cho các ngày tiếp theo">
+    <div class="proposal-banner-content">
+      <div class="proposal-icon" aria-hidden="true">✨</div>
+      <div class="proposal-copy">
+        <div class="proposal-title">Đề xuất cập nhật các ngày tiếp theo</div>
+        <div class="proposal-text" id="proposalText">Bạn vừa chỉnh sửa lịch ngày này. Áp dụng cho các ngày tiếp theo?</div>
+      </div>
+    </div>
+    <div class="proposal-actions">
+      <button type="button" class="btn-primary sm" id="proposalApplyAllBtn">Áp dụng tất cả ngày tiếp theo</button>
+      <button type="button" class="btn-subtle sm" id="proposalApplyWeekdayBtn">Chỉ các ngày cùng thứ</button>
+      <button type="button" class="btn-subtle sm" id="proposalOpenFullDayBtn">Đồng bộ cả ngày...</button>
+      <button type="button" class="btn-ghost sm" id="proposalDismissBtn">Chỉ ngày này</button>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- SCRIPTS (non-module so file:// double-click works seamlessly on Windows) -->
+  <script defer src="js/utils.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
