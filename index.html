@@ -413,11 +413,17 @@
         <div class="form-row-2" id="timeFieldsRow">
           <div class="form-group">
             <label class="field-label" for="taskStartInput">Giờ bắt đầu</label>
-            <input type="time" id="taskStartInput" class="text-input mono-input" step="900" value="09:00" />
+            <input type="time" id="taskStartInput" class="text-input mono-input" step="60" value="09:00" />
           </div>
           <div class="form-group">
             <label class="field-label" for="taskDurationInput">Thời lượng</label>
             <select id="taskDurationInput" class="text-input">
+              <option value="5">5 phút</option>
+              <option value="6">6 phút</option>
+              <option value="7">7 phút</option>
+              <option value="8">8 phút</option>
+              <option value="9">9 phút</option>
+              <option value="10">10 phút</option>
               <option value="15">15 phút</option>
               <option value="30">30 phút</option>
               <option value="45">45 phút</option>

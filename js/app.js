@@ -899,7 +899,7 @@
       const cat = getCategory(task.category);
 
       const clampedStart = Math.max(U.TIMELINE_START_HOUR * 60, startMins);
-      const clampedEnd = Math.max(clampedStart + 15, Math.min(U.TIMELINE_END_HOUR * 60, endMins));
+      const clampedEnd = Math.max(clampedStart + 5, Math.min(U.TIMELINE_END_HOUR * 60, endMins));
       const top = minsToTopPx(clampedStart);
       const height = Math.max(24, ((clampedEnd - clampedStart) / 60) * U.HOUR_HEIGHT - 2);
 
@@ -1775,7 +1775,7 @@
       const dy = ev.clientY - startY;
       const deltaMins = (dy / U.HOUR_HEIGHT) * 60;
       const maxDur = 720;
-      newDuration = Math.max(15, Math.min(maxDur, U.snapToStep(origDuration + deltaMins, 15)));
+      newDuration = Math.max(5, Math.min(maxDur, U.snapToStep(origDuration + deltaMins, 5)));
       const visualDur = Math.min(newDuration, U.TIMELINE_END_HOUR * 60 - startMins);
       const newHeight = Math.max(24, (visualDur / 60) * U.HOUR_HEIGHT - 2);
       blockEl.style.height = `${newHeight}px`;
