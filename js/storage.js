@@ -13,6 +13,7 @@
     { id: 'work', name: 'Công việc', color: '#2563eb' },
     { id: 'study', name: 'Học tập', color: '#7c3aed' },
     { id: 'personal', name: 'Cá nhân', color: '#059669' },
+    { id: 'daily_routine', name: 'Sinh hoạt cá nhân', color: '#0891b2' },
     { id: 'health', name: 'Sức khỏe', color: '#e11d48' },
     { id: 'rest', name: 'Nghỉ ngơi', color: '#d97706' },
     { id: 'sleep', name: 'Giấc ngủ', color: '#4f46e5' }

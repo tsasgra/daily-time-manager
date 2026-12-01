@@ -33,8 +33,10 @@
   --cat-work: #2563eb;
   --cat-study: #7c3aed;
   --cat-personal: #059669;
+  --cat-daily-routine: #0891b2;
   --cat-health: #e11d48;
   --cat-rest: #d97706;
+  --cat-sleep: #4f46e5;
 
   /* Elevation */
   --shadow-xs: 0 1px 2px rgba(26, 25, 23, 0.04);
@@ -2667,7 +2669,7 @@ button {
 
 .cat-breakdown-row {
   display: grid;
-  grid-template-columns: 110px 1fr 70px;
+  grid-template-columns: 145px 1fr 70px;
   align-items: center;
   gap: 10px;
   font-size: 12.5px;
