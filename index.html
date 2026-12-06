@@ -436,34 +436,22 @@
             <input type="time" id="taskStartInput" class="text-input mono-input" step="60" value="09:00" />
           </div>
           <div class="form-group">
-            <label class="field-label" for="taskDurationInput">Thời lượng</label>
-            <select id="taskDurationInput" class="text-input">
-              <option value="5">5 phút</option>
-              <option value="6">6 phút</option>
-              <option value="7">7 phút</option>
-              <option value="8">8 phút</option>
-              <option value="9">9 phút</option>
-              <option value="10">10 phút</option>
-              <option value="15">15 phút</option>
-              <option value="30">30 phút</option>
-              <option value="45">45 phút</option>
-              <option value="60" selected>1 giờ</option>
-              <option value="90">1 giờ 30 phút</option>
-              <option value="120">2 giờ</option>
-              <option value="150">2 giờ 30 phút</option>
-              <option value="180">3 giờ</option>
-              <option value="240">4 giờ</option>
-              <option value="300">5 giờ</option>
-              <option value="360">6 giờ</option>
-              <option value="390">6 giờ 30 phút</option>
-              <option value="420">7 giờ</option>
-              <option value="450">7 giờ 30 phút (5 chu kỳ ngủ)</option>
-              <option value="480">8 giờ (ngủ đủ giấc)</option>
-              <option value="510">8 giờ 30 phút</option>
-              <option value="540">9 giờ</option>
-              <option value="600">10 giờ</option>
-              <option value="720">12 giờ</option>
-            </select>
+            <label class="field-label" for="taskEndInput">Giờ kết thúc</label>
+            <input type="time" id="taskEndInput" class="text-input mono-input" step="60" value="10:00" />
+          </div>
+        </div>
+
+        <div class="quick-duration-bar" id="taskQuickDurationBar">
+          <span class="calc-duration-badge" id="taskCalculatedDurationLabel">⏱ 1 giờ</span>
+          <div class="quick-dur-chips" id="taskQuickDurationChips">
+            <button type="button" class="quick-dur-chip" data-mins="5">+5p</button>
+            <button type="button" class="quick-dur-chip" data-mins="10">+10p</button>
+            <button type="button" class="quick-dur-chip" data-mins="15">+15p</button>
+            <button type="button" class="quick-dur-chip" data-mins="30">+30p</button>
+            <button type="button" class="quick-dur-chip" data-mins="45">+45p</button>
+            <button type="button" class="quick-dur-chip" data-mins="60">+1g</button>
+            <button type="button" class="quick-dur-chip" data-mins="120">+2g</button>
+            <button type="button" class="quick-dur-chip" data-mins="480">+8g</button>
           </div>
         </div>
 

@@ -275,7 +275,7 @@
         const task = entry;
         const startMins = timeToMinutes(task.startTime);
         if (startMins === null) return null;
-        const dur = Math.max(5, Number(task.duration) || 30);
+        const dur = Math.max(1, Number(task.duration) || 30);
         const crossesMidnight = startMins + dur > TIMELINE_END_HOUR * 60;
         const endMins = Math.min(TIMELINE_END_HOUR * 60, startMins + dur);
         const visualEndMins = Math.max(endMins, startMins + minVisualMins);

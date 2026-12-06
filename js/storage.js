@@ -190,7 +190,7 @@
       startTime: (typeof rawTask.startTime === 'string' && /^\d{2}:\d{2}$/.test(rawTask.startTime))
         ? rawTask.startTime
         : null,
-      duration: Math.max(5, Math.min(720, Number(rawTask.duration) || 60)),
+      duration: Math.max(1, Math.min(1435, Number(rawTask.duration) || 60)),
       priority: ['high', 'medium', 'low'].includes(rawTask.priority) ? rawTask.priority : 'medium',
       completed: Boolean(rawTask.completed),
       highlight: Boolean(rawTask.highlight),

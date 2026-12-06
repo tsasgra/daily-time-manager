@@ -2250,6 +2250,60 @@ button {
   color: var(--danger);
 }
 
+/* Quick Start->End Duration Bar inside Task Modal */
+.quick-duration-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: -4px;
+}
+
+.calc-duration-badge {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 3px 9px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+.calc-duration-badge.is-invalid {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.quick-dur-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.quick-dur-chip {
+  padding: 3px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-surface-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.14s;
+}
+.quick-dur-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+.quick-dur-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
 /* Time Span / Overnight Sleep Hint inside Task Modal */
 .time-span-hint {
   padding: 8px 11px;
@@ -2264,6 +2318,12 @@ button {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.time-span-hint.is-error {
+  background: var(--danger-soft);
+  border-color: rgba(220, 38, 38, 0.35);
+  color: var(--danger);
 }
 
 /* Sleep Modal Presets & Summary Card */

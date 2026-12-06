@@ -25,6 +25,7 @@
   let lastUndoSnapshot = null;
   let seriesSpanMap = new Map();
   let editingHabitStats = null;
+  let modalLastDurationMins = 60;
 
   // Cloud Sync runtime state
   const cloudStatus = {
@@ -166,7 +167,10 @@
     taskScheduledCheck: $('taskScheduledCheck'),
     timeFieldsRow: $('timeFieldsRow'),
     taskStartInput: $('taskStartInput'),
-    taskDurationInput: $('taskDurationInput'),
+    taskEndInput: $('taskEndInput'),
+    taskQuickDurationBar: $('taskQuickDurationBar'),
+    taskCalculatedDurationLabel: $('taskCalculatedDurationLabel'),
+    taskQuickDurationChips: $('taskQuickDurationChips'),
     taskTimeSpanHint: $('taskTimeSpanHint'),
     taskPriorityInput: $('taskPriorityInput'),
     taskHighlightInput: $('taskHighlightInput'),
@@ -1593,57 +1597,116 @@
     }
   }
 
-  function ensureDurationOptionExists(durationMins) {
-    const valStr = String(durationMins);
-    const hasOpt = Array.from(els.taskDurationInput.options).some(o => o.value === valStr);
-    if (!hasOpt) {
-      const opt = document.createElement('option');
-      opt.value = valStr;
-      opt.textContent = U.formatDuration(durationMins);
-      els.taskDurationInput.appendChild(opt);
+  function computeEndTimeInputValue(startTime, durationMins) {
+    const startMins = U.timeToMinutes(startTime);
+    if (startMins === null) return '10:00';
+    const endMins = (startMins + Math.max(1, Number(durationMins) || 60)) % (24 * 60);
+    return U.minutesToTime(endMins);
+  }
+
+  function computeDurationFromStartEnd(startTime, endTime) {
+    const startMins = U.timeToMinutes(startTime);
+    const endMins = U.timeToMinutes(endTime);
+    if (startMins === null || endMins === null) {
+      return { duration: 60, crossesMidnight: false, invalid: true };
     }
+    if (endMins === startMins) {
+      return { duration: 0, crossesMidnight: false, invalid: true };
+    }
+    if (endMins > startMins) {
+      return { duration: endMins - startMins, crossesMidnight: false, invalid: false };
+    }
+    // End earlier than start -> automatically wraps overnight into next morning!
+    return {
+      duration: (24 * 60 - startMins) + endMins,
+      crossesMidnight: true,
+      invalid: false
+    };
+  }
+
+  function handleTaskStartInputChange() {
+    const startTime = els.taskStartInput.value;
+    if (startTime && modalLastDurationMins > 0) {
+      // Preserve existing block length smoothly when moving start time
+      els.taskEndInput.value = computeEndTimeInputValue(startTime, modalLastDurationMins);
+    }
+    updateTaskTimeSpanHint();
+  }
+
+  function handleTaskEndInputChange() {
+    const res = computeDurationFromStartEnd(els.taskStartInput.value, els.taskEndInput.value);
+    if (!res.invalid && res.duration > 0) {
+      modalLastDurationMins = res.duration;
+    }
+    updateTaskTimeSpanHint();
+  }
+
+  function applyQuickDurationOffset(mins) {
+    const startTime = els.taskStartInput.value || '09:00';
+    if (!els.taskScheduledCheck.checked) {
+      els.taskScheduledCheck.checked = true;
+      syncTimeFieldsVisibility();
+    }
+    modalLastDurationMins = Math.max(1, Number(mins) || 60);
+    els.taskEndInput.value = computeEndTimeInputValue(startTime, modalLastDurationMins);
+    updateTaskTimeSpanHint();
   }
 
   function updateTaskTimeSpanHint() {
     const isScheduled = els.taskScheduledCheck.checked;
     const startTime = els.taskStartInput.value;
-    const duration = Number(els.taskDurationInput.value) || 60;
+    const endTime = els.taskEndInput.value;
     const cat = els.taskCategoryInput.value;
     const title = els.taskTitleInput.value || '';
     const isSleepLike = cat === 'sleep' || /ngủ|sleep/i.test(title);
 
-    if (!isScheduled || !startTime) {
+    if (!isScheduled || !startTime || !endTime) {
+      els.taskCalculatedDurationLabel.textContent = `⏱ ${U.formatDuration(modalLastDurationMins || 60)}`;
+      els.taskCalculatedDurationLabel.classList.remove('is-invalid');
+      els.taskTimeSpanHint.hidden = true;
+      els.taskTimeSpanHint.classList.remove('is-error');
+      els.taskQuickDurationChips.querySelectorAll('.quick-dur-chip').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.mins) === modalLastDurationMins);
+      });
+      return;
+    }
+
+    const res = computeDurationFromStartEnd(startTime, endTime);
+
+    els.taskQuickDurationChips.querySelectorAll('.quick-dur-chip').forEach(btn => {
+      btn.classList.toggle('active', !res.invalid && Number(btn.dataset.mins) === res.duration);
+    });
+
+    if (res.invalid) {
+      els.taskCalculatedDurationLabel.textContent = '⚠️ Chưa hợp lệ';
+      els.taskCalculatedDurationLabel.classList.add('is-invalid');
+      els.taskTimeSpanHint.classList.add('is-error');
+      els.taskTimeSpanHint.innerHTML = '<span>⚠️ Giờ kết thúc đang trùng với giờ bắt đầu. Hãy chọn giờ kết thúc khác hoặc bấm một mốc nhanh bên trên.</span>';
+      els.taskTimeSpanHint.hidden = false;
+      return;
+    }
+
+    els.taskCalculatedDurationLabel.classList.remove('is-invalid');
+    els.taskTimeSpanHint.classList.remove('is-error');
+    els.taskCalculatedDurationLabel.textContent = res.crossesMidnight
+      ? `🌙 ${U.formatDuration(res.duration)} (+1 ngày)`
+      : `⏱ ${U.formatDuration(res.duration)}`;
+
+    if (!res.crossesMidnight && !isSleepLike) {
       els.taskTimeSpanHint.hidden = true;
       return;
     }
 
-    const startMins = U.timeToMinutes(startTime);
-    if (startMins === null) {
-      els.taskTimeSpanHint.hidden = true;
-      return;
-    }
-
-    const rawEnd = startMins + duration;
-    const crossesMidnight = rawEnd > 24 * 60;
-
-    if (!crossesMidnight && !isSleepLike) {
-      els.taskTimeSpanHint.hidden = true;
-      return;
-    }
-
-    const endLabel = crossesMidnight
-      ? `${U.minutesToTime(rawEnd % (24 * 60))} sáng hôm sau`
-      : (rawEnd === 24 * 60 ? '24:00' : U.minutesToTime(rawEnd));
-
+    const endLabel = res.crossesMidnight ? `${endTime} sáng hôm sau` : endTime;
     const parts = [];
-    if (crossesMidnight) {
-      parts.push(`<span>🌙 <strong>Xuyên qua nửa đêm:</strong> ${startTime} → ${endLabel} (${U.formatDuration(duration)})</span>`);
+    if (res.crossesMidnight) {
+      parts.push(`<span>🌙 <strong>Xuyên qua nửa đêm:</strong> ${startTime} → ${endLabel} (${U.formatDuration(res.duration)})</span>`);
     } else {
-      parts.push(`<span>🌙 <strong>Khung giấc ngủ:</strong> ${startTime} → ${endLabel} (${U.formatDuration(duration)})</span>`);
+      parts.push(`<span>🌙 <strong>Khung giấc ngủ:</strong> ${startTime} → ${endLabel} (${U.formatDuration(res.duration)})</span>`);
     }
 
     if (isSleepLike) {
-      const evalRes = U.evaluateSleepDuration(duration, state.settings.sleepTargetHours);
+      const evalRes = U.evaluateSleepDuration(res.duration, state.settings.sleepTargetHours);
       parts.push(`<span>${evalRes.icon} ${evalRes.label}</span>`);
     }
 
@@ -1661,10 +1724,11 @@
       els.taskDateInput.value = task.date;
       els.taskCategoryInput.value = task.category;
       els.taskScheduledCheck.checked = Boolean(task.startTime);
-      els.taskStartInput.value = task.startTime || '09:00';
-      const dur = Number(task.duration) || 60;
-      ensureDurationOptionExists(dur);
-      els.taskDurationInput.value = String(dur);
+      const startVal = task.startTime || '09:00';
+      const dur = Math.max(1, Number(task.duration) || 60);
+      modalLastDurationMins = dur;
+      els.taskStartInput.value = startVal;
+      els.taskEndInput.value = computeEndTimeInputValue(startVal, dur);
       els.taskPriorityInput.value = task.priority || 'medium';
       els.taskHighlightInput.checked = Boolean(task.highlight);
       els.taskNotesInput.value = task.notes || '';
@@ -1688,8 +1752,10 @@
       els.taskCategoryInput.value = categoryFilter !== 'all' ? categoryFilter : 'work';
       const hasDefaultTime = Boolean(defaultStartTime);
       els.taskScheduledCheck.checked = hasDefaultTime;
-      els.taskStartInput.value = defaultStartTime || '09:00';
-      els.taskDurationInput.value = '60';
+      const startVal = defaultStartTime || '09:00';
+      modalLastDurationMins = 60;
+      els.taskStartInput.value = startVal;
+      els.taskEndInput.value = computeEndTimeInputValue(startVal, 60);
       els.taskPriorityInput.value = 'medium';
       els.taskHighlightInput.checked = false;
       els.taskNotesInput.value = '';
@@ -1718,7 +1784,9 @@
   function syncTimeFieldsVisibility() {
     const show = els.taskScheduledCheck.checked;
     els.timeFieldsRow.style.opacity = show ? '1' : '0.45';
+    els.taskQuickDurationBar.style.opacity = show ? '1' : '0.45';
     els.taskStartInput.disabled = !show;
+    els.taskEndInput.disabled = !show;
   }
 
   function handleTaskFormSubmit(e) {
@@ -1733,12 +1801,28 @@
     const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
     const shouldTrimBeyond = !els.taskTrimBeyondRow.hidden && els.taskTrimBeyondCheck.checked;
 
+    let finalStart = null;
+    let finalDuration = Math.max(1, modalLastDurationMins || 60);
+
+    if (isScheduled) {
+      finalStart = els.taskStartInput.value || '09:00';
+      const endVal = els.taskEndInput.value || computeEndTimeInputValue(finalStart, 60);
+      const calc = computeDurationFromStartEnd(finalStart, endVal);
+      if (calc.invalid) {
+        updateTaskTimeSpanHint();
+        showToast('Giờ kết thúc phải khác giờ bắt đầu.');
+        els.taskEndInput.focus();
+        return;
+      }
+      finalDuration = calc.duration;
+    }
+
     const payload = {
       date: targetDate,
       title,
       category: els.taskCategoryInput.value || 'work',
-      startTime: isScheduled ? (els.taskStartInput.value || '09:00') : null,
-      duration: Number(els.taskDurationInput.value) || 60,
+      startTime: finalStart,
+      duration: finalDuration,
       priority: els.taskPriorityInput.value || 'medium',
       highlight: els.taskHighlightInput.checked,
       notes: els.taskNotesInput.value.trim()
@@ -3630,8 +3714,12 @@
       syncTimeFieldsVisibility();
       updateTaskTimeSpanHint();
     });
-    els.taskStartInput.addEventListener('input', updateTaskTimeSpanHint);
-    els.taskDurationInput.addEventListener('change', updateTaskTimeSpanHint);
+    els.taskStartInput.addEventListener('input', handleTaskStartInputChange);
+    els.taskEndInput.addEventListener('input', handleTaskEndInputChange);
+    els.taskQuickDurationChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('.quick-dur-chip');
+      if (chip) applyQuickDurationOffset(chip.dataset.mins);
+    });
     els.taskCategoryInput.addEventListener('change', updateTaskTimeSpanHint);
     els.taskTitleInput.addEventListener('input', updateTaskTimeSpanHint);
     els.taskScopeSelect.addEventListener('change', syncSliderFromScopeSelect);
