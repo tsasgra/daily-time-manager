@@ -195,6 +195,9 @@
       completed: Boolean(rawTask.completed),
       highlight: Boolean(rawTask.highlight),
       notes: typeof rawTask.notes === 'string' ? rawTask.notes : '',
+      repeatWeeks: (Number(rawTask.repeatWeeks) >= 1 && Number(rawTask.repeatWeeks) <= 12)
+        ? Math.round(Number(rawTask.repeatWeeks))
+        : null,
       createdAt: Number(rawTask.createdAt) || Date.now()
     };
   }

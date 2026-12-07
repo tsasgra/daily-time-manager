@@ -487,10 +487,31 @@
             <option value="single">Chỉ ngày này (1 ngày)</option>
             <option value="custom-days">Tùy chỉnh số ngày duy trì (kéo thanh bên dưới)</option>
             <option value="all-following">Ngày này & tất cả các ngày tiếp theo (chu kỳ 365 ngày)</option>
-            <option value="same-weekday">Ngày này & các ngày cùng thứ (theo số ngày bên dưới)</option>
+            <option value="same-weekday">Lặp theo tuần (cách N tuần lặp lại 1 lần)</option>
             <option value="next-30">Ngày này & 30 ngày tiếp theo</option>
             <option value="next-7">Ngày này & 7 ngày tiếp theo</option>
           </select>
+
+          <div class="habit-slider-wrap week-interval-wrap" id="taskWeekIntervalWrap" hidden>
+            <div class="habit-slider-top">
+              <span class="habit-slider-label">Chu kỳ lặp lại theo tuần:</span>
+              <div class="habit-days-input-group">
+                <input type="number" id="taskWeekIntervalNumber" class="habit-days-num" min="1" max="12" value="1" aria-label="Số tuần lặp lại 1 lần" />
+                <span>tuần / lần</span>
+              </div>
+            </div>
+            <input type="range" id="taskWeekIntervalSlider" class="habit-range-slider week-range-slider" min="1" max="12" step="1" value="1" aria-label="Thanh kéo chu kỳ lặp lại theo tuần" />
+            <div class="habit-milestones" id="taskWeekIntervalChips">
+              <button type="button" class="habit-chip active" data-weeks="1">1 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="2">2 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="3">3 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="4">4 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="5">5 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="6">6 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="8">8 tuần</button>
+              <button type="button" class="habit-chip" data-weeks="12">12 tuần</button>
+            </div>
+          </div>
 
           <div class="habit-slider-wrap">
             <div class="habit-slider-top">
@@ -586,7 +607,7 @@
             <label class="field-label" for="propagateScopeSelect">Chọn nhóm ngày tiếp theo</label>
             <select id="propagateScopeSelect" class="text-input">
               <option value="all-following">Tất cả các ngày tiếp theo (hết 365 ngày)</option>
-              <option value="same-weekday">Chỉ các ngày cùng thứ trong 365 ngày</option>
+              <option value="same-weekday">Lặp theo chu kỳ tuần (cách N tuần 1 lần)</option>
               <option value="weekdays">Chỉ ngày trong tuần (T2 – T6)</option>
               <option value="weekends">Chỉ ngày cuối tuần (T7 – CN)</option>
               <option value="custom">Tùy chọn đến ngày cụ thể</option>
@@ -595,6 +616,27 @@
           <div class="form-group">
             <label class="field-label" for="propagateEndDateInput">Áp dụng đến ngày</label>
             <input type="date" id="propagateEndDateInput" class="text-input" required />
+          </div>
+        </div>
+
+        <div class="habit-slider-wrap week-interval-wrap" id="propagateWeekIntervalWrap" hidden>
+          <div class="habit-slider-top">
+            <span class="habit-slider-label">Chu kỳ lặp lại theo tuần:</span>
+            <div class="habit-days-input-group">
+              <input type="number" id="propagateWeekIntervalNumber" class="habit-days-num" min="1" max="12" value="1" aria-label="Số tuần lặp lại 1 lần" />
+              <span>tuần / lần</span>
+            </div>
+          </div>
+          <input type="range" id="propagateWeekIntervalSlider" class="habit-range-slider week-range-slider" min="1" max="12" step="1" value="1" aria-label="Thanh kéo chu kỳ lặp lại theo tuần" />
+          <div class="habit-milestones" id="propagateWeekIntervalChips">
+            <button type="button" class="habit-chip active" data-weeks="1">1 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="2">2 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="3">3 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="4">4 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="5">5 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="6">6 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="8">8 tuần</button>
+            <button type="button" class="habit-chip" data-weeks="12">12 tuần</button>
           </div>
         </div>
 

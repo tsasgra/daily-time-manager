@@ -177,6 +177,10 @@
     taskNotesInput: $('taskNotesInput'),
     taskHabitStatus: $('taskHabitStatus'),
     taskScopeSelect: $('taskScopeSelect'),
+    taskWeekIntervalWrap: $('taskWeekIntervalWrap'),
+    taskWeekIntervalSlider: $('taskWeekIntervalSlider'),
+    taskWeekIntervalNumber: $('taskWeekIntervalNumber'),
+    taskWeekIntervalChips: $('taskWeekIntervalChips'),
     taskHabitDaysSlider: $('taskHabitDaysSlider'),
     taskHabitDaysNumber: $('taskHabitDaysNumber'),
     taskHabitMilestones: $('taskHabitMilestones'),
@@ -207,6 +211,10 @@
     propagateSourceCountLabel: $('propagateSourceCountLabel'),
     propagateScopeSelect: $('propagateScopeSelect'),
     propagateEndDateInput: $('propagateEndDateInput'),
+    propagateWeekIntervalWrap: $('propagateWeekIntervalWrap'),
+    propagateWeekIntervalSlider: $('propagateWeekIntervalSlider'),
+    propagateWeekIntervalNumber: $('propagateWeekIntervalNumber'),
+    propagateWeekIntervalChips: $('propagateWeekIntervalChips'),
     propagatePreviewBox: $('propagatePreviewBox'),
     confirmPropagateBtn: $('confirmPropagateBtn'),
 
@@ -492,7 +500,7 @@
   // =========================================================================
   // PROPAGATION ENGINE (APPLY 1 DAY'S EDITS TO FOLLOWING DAYS IN 365-DAY CYCLE)
   // =========================================================================
-  function getFutureDatesForScope(sourceDate, scope, customEndDate, customTotalDays) {
+  function getFutureDatesForScope(sourceDate, scope, customEndDate, customTotalDays, weekInterval) {
     const nextDay = U.addDays(sourceDate, 1);
     let endDate = customEndDate || S.getPropagationEndDate(state, sourceDate);
 
@@ -512,12 +520,22 @@
 
     if (nextDay > endDate) return [];
 
-    const sourceDow = U.parseDateKey(sourceDate).getDay();
+    if (scope === 'same-weekday') {
+      const stepWeeks = Math.max(1, Math.min(12, Math.round(Number(weekInterval) || 1)));
+      const stepDays = stepWeeks * 7;
+      const results = [];
+      let cur = U.addDays(sourceDate, stepDays);
+      let guard = 0;
+      while (cur <= endDate && guard < 600) {
+        results.push(cur);
+        cur = U.addDays(cur, stepDays);
+        guard++;
+      }
+      return results;
+    }
+
     const allDates = U.getDateRange(nextDay, endDate, null);
 
-    if (scope === 'same-weekday') {
-      return allDates.filter(d => U.parseDateKey(d).getDay() === sourceDow);
-    }
     if (scope === 'weekdays') {
       return allDates.filter(d => {
         const dow = U.parseDateKey(d).getDay();
@@ -537,8 +555,8 @@
    * Propagate a single created/edited/moved/resized task to target future dates.
    * Matches by seriesId first, then by previous title so renamed series still update cleanly.
    */
-  function propagateTaskUpsert(sourceTask, matchInfo, scope, customEndDate, skipUndo, customTotalDays) {
-    const targetDates = getFutureDatesForScope(sourceTask.date, scope, customEndDate, customTotalDays);
+  function propagateTaskUpsert(sourceTask, matchInfo, scope, customEndDate, skipUndo, customTotalDays, weekInterval) {
+    const targetDates = getFutureDatesForScope(sourceTask.date, scope, customEndDate, customTotalDays, weekInterval);
     if (targetDates.length === 0) return 0;
 
     if (!skipUndo) {
@@ -548,6 +566,11 @@
     if (!sourceTask.seriesId) {
       sourceTask.seriesId = U.generateId('s');
     }
+
+    const repeatWeeksVal = scope === 'same-weekday'
+      ? Math.max(1, Math.min(12, Math.round(Number(weekInterval) || 1)))
+      : null;
+    sourceTask.repeatWeeks = repeatWeeksVal;
 
     const matchSeriesId = (matchInfo && matchInfo.seriesId) || sourceTask.seriesId;
     const matchTitleLower = ((matchInfo && matchInfo.title) || sourceTask.title).trim().toLowerCase();
@@ -570,7 +593,8 @@
           duration: sourceTask.duration,
           priority: sourceTask.priority,
           highlight: sourceTask.highlight,
-          notes: sourceTask.notes
+          notes: sourceTask.notes,
+          repeatWeeks: repeatWeeksVal
         };
       } else {
         list.push({
@@ -585,6 +609,7 @@
           completed: false,
           highlight: sourceTask.highlight,
           notes: sourceTask.notes,
+          repeatWeeks: repeatWeeksVal,
           createdAt: Date.now()
         });
       }
@@ -596,14 +621,15 @@
     return targetDates.length;
   }
 
-  /** Remove excess future instances of a habit strictly after cutoffDate */
-  function trimHabitAfterDate(task, matchInfo, cutoffDate) {
+  /** Remove future instances of a habit after sourceDate that are NOT in allowedFutureDateSet */
+  function trimHabitOutsideFutureDates(task, matchInfo, sourceDate, allowedFutureDateSet) {
     const matchSeriesId = (matchInfo && matchInfo.seriesId) || task.seriesId;
     const matchTitleLower = ((matchInfo && matchInfo.title) || task.title).trim().toLowerCase();
     let trimmed = 0;
 
     for (const dateKey of Object.keys(state.tasksByDate)) {
-      if (dateKey <= cutoffDate) continue;
+      if (dateKey <= sourceDate) continue;
+      if (allowedFutureDateSet && allowedFutureDateSet.has(dateKey)) continue;
       const list = state.tasksByDate[dateKey];
       if (!Array.isArray(list) || list.length === 0) continue;
       const filtered = list.filter(t => {
@@ -653,9 +679,9 @@
   }
 
   /** Propagate ALL tasks of sourceDate to future dates ('overwrite' or 'smart-merge') */
-  function propagateFullDaySchedule(sourceDate, scope, endDate, mode) {
+  function propagateFullDaySchedule(sourceDate, scope, endDate, mode, weekInterval) {
     const sourceTasks = getTasksForDate(sourceDate);
-    const targetDates = getFutureDatesForScope(sourceDate, scope, endDate);
+    const targetDates = getFutureDatesForScope(sourceDate, scope, endDate, null, weekInterval);
     if (targetDates.length === 0) return 0;
 
     pushUndoSnapshot();
@@ -1283,8 +1309,9 @@
       : `<span class="meta-chip unscheduled-chip">Chưa xếp giờ</span>`;
 
     const span = task.seriesId ? seriesSpanMap.get(task.seriesId) : null;
+    const weekTag = task.repeatWeeks && task.repeatWeeks >= 2 ? `${task.repeatWeeks}t/lần • ` : '';
     const habitChip = (span && span.count >= 2)
-      ? `<span class="meta-chip habit-span-chip" title="Thói quen duy trì ${span.count} ngày (${U.formatShortDate(span.firstDate)} → ${U.formatShortDate(span.lastDate)})">🔁 ${span.count} ngày</span>`
+      ? `<span class="meta-chip habit-span-chip" title="Thói quen${task.repeatWeeks && task.repeatWeeks >= 2 ? ` lặp mỗi ${task.repeatWeeks} tuần` : ''}, tổng ${span.count} ngày (${U.formatShortDate(span.firstDate)} → ${U.formatShortDate(span.lastDate)})">🔁 ${weekTag}${span.count} ngày</span>`
       : '';
 
     return `
@@ -1518,6 +1545,28 @@
     });
   }
 
+  function setTaskWeekIntervalValue(weeks) {
+    const clamped = Math.max(1, Math.min(12, Math.round(Number(weeks) || 1)));
+    els.taskWeekIntervalSlider.value = String(clamped);
+    els.taskWeekIntervalNumber.value = String(clamped);
+    els.taskWeekIntervalChips.querySelectorAll('.habit-chip').forEach(chip => {
+      chip.classList.toggle('active', Number(chip.dataset.weeks) === clamped);
+    });
+  }
+
+  function handleTaskWeekIntervalChanged(rawWeeks) {
+    setTaskWeekIntervalValue(rawWeeks);
+    if (els.taskScopeSelect.value !== 'same-weekday') {
+      els.taskScopeSelect.value = 'same-weekday';
+    }
+    if (Number(els.taskHabitDaysSlider.value) <= 1) {
+      const dateKey = els.taskDateInput.value || selectedDate;
+      const rem = getFutureDatesForScope(dateKey, 'all-following').length + 1;
+      setHabitSliderValue(Math.min(365, rem));
+    }
+    updateTaskScopeHint();
+  }
+
   function syncSliderFromScopeSelect() {
     const scope = els.taskScopeSelect.value;
     const dateKey = els.taskDateInput.value || selectedDate;
@@ -1558,6 +1607,9 @@
     const scope = els.taskScopeSelect.value;
     const dateKey = els.taskDateInput.value || selectedDate;
     const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
+    const weekInterval = Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1));
+
+    els.taskWeekIntervalWrap.hidden = scope !== 'same-weekday';
 
     if (scope === 'single') {
       els.taskScopeHint.textContent = `Chỉ lưu cho ngày ${U.formatShortDate(dateKey)} (1 ngày), không làm thay đổi các ngày khác.`;
@@ -1567,7 +1619,7 @@
     }
 
     const customDaysArg = (scope === 'custom-days' || scope === 'same-weekday') ? sliderDays : null;
-    const futureDates = getFutureDatesForScope(dateKey, scope, null, customDaysArg);
+    const futureDates = getFutureDatesForScope(dateKey, scope, null, customDaysArg, weekInterval);
     const totalDays = futureDates.length + 1;
     const lastDate = futureDates.length > 0 ? futureDates[futureDates.length - 1] : dateKey;
     const spanEnd = (scope === 'custom-days' || scope === 'same-weekday')
@@ -1576,16 +1628,27 @@
     const milestone = getHabitMilestoneBadge(scope === 'same-weekday' ? sliderDays : totalDays);
 
     if (scope === 'same-weekday') {
-      els.taskScopeHint.textContent = `Sẽ áp dụng cho ${totalDays} ngày ${U.getWeekdayFull(dateKey)} trong khoảng ${sliderDays} ngày (${U.formatShortDate(dateKey)} → ${U.formatShortDate(spanEnd)}).${milestone ? ' ' + milestone : ''}`;
+      const sampleDates = futureDates.slice(0, 4).map(d => {
+        const dt = U.parseDateKey(d);
+        return `${U.pad2(dt.getDate())}/${U.pad2(dt.getMonth() + 1)}`;
+      });
+      const sampleStr = sampleDates.length > 0
+        ? ` • Kế tiếp: ${sampleDates.join(', ')}${futureDates.length > 4 ? '…' : ''}`
+        : '';
+      const freqText = weekInterval === 1 ? 'mỗi tuần 1 lần' : `mỗi ${weekInterval} tuần 1 lần`;
+      els.taskScopeHint.textContent = `Lặp ${freqText} vào ${U.getWeekdayFull(dateKey)} — tổng ${totalDays} lần trong ${sliderDays} ngày (${U.formatShortDate(dateKey)} → ${U.formatShortDate(spanEnd)})${sampleStr}.`;
     } else {
       els.taskScopeHint.textContent = `Sẽ áp dụng & duy trì trong ${totalDays} ngày liên tiếp (${U.formatShortDate(dateKey)} → ${U.formatShortDate(lastDate)}).${milestone ? ' ' + milestone : ''}`;
     }
 
-    // Show optional trim checkbox if editing a habit that currently extends past spanEnd
+    // Show optional cleanup checkbox if editing an existing habit that has future dates outside the new target set
     if (editingHabitStats && editingHabitStats.dates && editingHabitStats.dates.length > 1) {
-      const excessCount = editingHabitStats.dates.filter(d => d > spanEnd).length;
+      const targetSet = new Set(futureDates);
+      const excessCount = editingHabitStats.dates.filter(d => d > dateKey && !targetSet.has(d)).length;
       if (excessCount > 0) {
-        els.taskTrimBeyondLabel.textContent = `Cắt bớt ${excessCount} ngày dư sau ${U.formatShortDate(spanEnd)}`;
+        els.taskTrimBeyondLabel.textContent = scope === 'same-weekday'
+          ? `Xóa ${excessCount} ngày cũ không thuộc chu kỳ mỗi ${weekInterval} tuần mới`
+          : `Cắt bớt ${excessCount} ngày dư sau ${U.formatShortDate(spanEnd)}`;
         els.taskTrimBeyondRow.hidden = false;
       } else {
         els.taskTrimBeyondRow.hidden = true;
@@ -1767,6 +1830,7 @@
     els.taskScopeSelect.value = 'single';
     els.taskTrimBeyondCheck.checked = false;
     setHabitSliderValue(1);
+    setTaskWeekIntervalValue((task && task.repeatWeeks) || 1);
     syncTimeFieldsVisibility();
     updateTaskScopeHint();
     updateTaskTimeSpanHint();
@@ -1799,6 +1863,7 @@
     const targetDate = els.taskDateInput.value || selectedDate;
     const scope = els.taskScopeSelect.value || 'single';
     const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
+    const weekInterval = Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1));
     const shouldTrimBeyond = !els.taskTrimBeyondRow.hidden && els.taskTrimBeyondCheck.checked;
 
     let finalStart = null;
@@ -1872,12 +1937,10 @@
     let trimmedCount = 0;
     if (scope !== 'single') {
       const customDaysArg = (scope === 'custom-days' || scope === 'same-weekday') ? sliderDays : null;
-      propagatedCount = propagateTaskUpsert(savedTask, prevMatch, scope, null, true, customDaysArg);
+      const targetFutureDates = getFutureDatesForScope(targetDate, scope, null, customDaysArg, weekInterval);
+      propagatedCount = propagateTaskUpsert(savedTask, prevMatch, scope, null, true, customDaysArg, weekInterval);
       if (shouldTrimBeyond) {
-        const cutoff = (scope === 'custom-days' || scope === 'same-weekday')
-          ? U.addDays(targetDate, sliderDays - 1)
-          : (scope === 'next-7' ? U.addDays(targetDate, 7) : (scope === 'next-30' ? U.addDays(targetDate, 30) : S.getPropagationEndDate(state, targetDate)));
-        trimmedCount = trimHabitAfterDate(savedTask, prevMatch, cutoff);
+        trimmedCount = trimHabitOutsideFutureDates(savedTask, prevMatch, targetDate, new Set(targetFutureDates));
         persist();
       }
       hideProposalBanner();
@@ -1893,9 +1956,10 @@
     }
 
     if (propagatedCount > 0 || trimmedCount > 0) {
-      const trimMsg = trimmedCount > 0 ? ` và cắt bớt ${trimmedCount} ngày dư` : '';
+      const weekMsg = scope === 'same-weekday' && weekInterval > 1 ? ` (mỗi ${weekInterval} tuần/lần)` : '';
+      const trimMsg = trimmedCount > 0 ? ` và xóa ${trimmedCount} ngày cũ` : '';
       showToast(
-        `Đã lưu "${savedTask.title}" cho ${propagatedCount + 1} ngày${trimMsg}.`,
+        `Đã lưu "${savedTask.title}" cho ${propagatedCount + 1} ngày${weekMsg}${trimMsg}.`,
         { undo: true }
       );
     } else {
@@ -2845,6 +2909,15 @@
   // =========================================================================
   // FULL-DAY PROPAGATION MODAL
   // =========================================================================
+  function setPropagateWeekIntervalValue(weeks) {
+    const clamped = Math.max(1, Math.min(12, Math.round(Number(weeks) || 1)));
+    els.propagateWeekIntervalSlider.value = String(clamped);
+    els.propagateWeekIntervalNumber.value = String(clamped);
+    els.propagateWeekIntervalChips.querySelectorAll('.habit-chip').forEach(chip => {
+      chip.classList.toggle('active', Number(chip.dataset.weeks) === clamped);
+    });
+  }
+
   function openPropagateModal() {
     hideProposalBanner();
     const dayTasks = getTasksForDate(selectedDate);
@@ -2855,6 +2928,7 @@
     els.propagateScopeSelect.value = 'all-following';
     els.propagateEndDateInput.min = U.addDays(selectedDate, 1);
     els.propagateEndDateInput.value = defaultEnd;
+    setPropagateWeekIntervalValue(1);
 
     updatePropagatePreview();
     els.propagateModalOverlay.hidden = false;
@@ -2869,7 +2943,10 @@
   function updatePropagatePreview() {
     const scope = els.propagateScopeSelect.value;
     const endDate = els.propagateEndDateInput.value || S.getPropagationEndDate(state, selectedDate);
-    const targetDates = getFutureDatesForScope(selectedDate, scope, endDate);
+    const weekInterval = Math.max(1, Math.min(12, Number(els.propagateWeekIntervalSlider.value) || 1));
+    els.propagateWeekIntervalWrap.hidden = scope !== 'same-weekday';
+
+    const targetDates = getFutureDatesForScope(selectedDate, scope, endDate, null, weekInterval);
     const dayTasks = getTasksForDate(selectedDate);
 
     if (dayTasks.length === 0) {
@@ -2879,7 +2956,10 @@
     } else {
       const first = U.formatShortDate(targetDates[0]);
       const last = U.formatShortDate(targetDates[targetDates.length - 1]);
-      els.propagatePreviewBox.innerHTML = `Sẽ áp dụng lịch trình <strong>${dayTasks.length} công việc</strong> cho <strong>${targetDates.length} ngày tiếp theo</strong> (từ <strong>${first}</strong> đến <strong>${last}</strong>). Bạn luôn có thể bấm <em>Hoàn tác</em> ngay sau khi thực hiện.`;
+      const freqNote = scope === 'same-weekday'
+        ? ` (<strong>mỗi ${weekInterval} tuần 1 lần</strong> vào ${U.getWeekdayFull(selectedDate)})`
+        : '';
+      els.propagatePreviewBox.innerHTML = `Sẽ áp dụng lịch trình <strong>${dayTasks.length} công việc</strong> cho <strong>${targetDates.length} ngày tiếp theo</strong>${freqNote} từ <strong>${first}</strong> đến <strong>${last}</strong>. Bạn luôn có thể bấm <em>Hoàn tác</em> ngay sau khi thực hiện.`;
     }
     els.confirmPropagateBtn.disabled = targetDates.length === 0;
   }
@@ -2888,15 +2968,17 @@
     e.preventDefault();
     const scope = els.propagateScopeSelect.value;
     const endDate = els.propagateEndDateInput.value;
+    const weekInterval = Math.max(1, Math.min(12, Number(els.propagateWeekIntervalSlider.value) || 1));
     const modeInput = els.propagateForm.querySelector('input[name="propagateMode"]:checked');
     const mode = modeInput ? modeInput.value : 'overwrite';
 
-    const count = propagateFullDaySchedule(selectedDate, scope, endDate, mode);
+    const count = propagateFullDaySchedule(selectedDate, scope, endDate, mode, weekInterval);
     closePropagateModal();
     renderAll();
 
     if (count > 0) {
-      showToast(`Đã áp dụng lịch ngày ${U.formatShortDate(selectedDate)} cho ${count} ngày tiếp theo!`, { undo: true });
+      const freqNote = scope === 'same-weekday' && weekInterval > 1 ? ` (mỗi ${weekInterval} tuần/lần)` : '';
+      showToast(`Đã áp dụng lịch ngày ${U.formatShortDate(selectedDate)} cho ${count} ngày tiếp theo${freqNote}!`, { undo: true });
     }
   }
 
@@ -3724,6 +3806,12 @@
     els.taskTitleInput.addEventListener('input', updateTaskTimeSpanHint);
     els.taskScopeSelect.addEventListener('change', syncSliderFromScopeSelect);
     els.taskDateInput.addEventListener('change', updateTaskScopeHint);
+    els.taskWeekIntervalSlider.addEventListener('input', (e) => handleTaskWeekIntervalChanged(e.target.value));
+    els.taskWeekIntervalNumber.addEventListener('change', (e) => handleTaskWeekIntervalChanged(e.target.value));
+    els.taskWeekIntervalChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('.habit-chip');
+      if (chip) handleTaskWeekIntervalChanged(chip.dataset.weeks);
+    });
     els.taskHabitDaysSlider.addEventListener('input', (e) => handleHabitSliderChanged(e.target.value));
     els.taskHabitDaysNumber.addEventListener('change', (e) => handleHabitSliderChanged(e.target.value));
     els.taskHabitMilestones.addEventListener('click', (e) => {
@@ -3833,6 +3921,21 @@
     });
     els.propagateScopeSelect.addEventListener('change', updatePropagatePreview);
     els.propagateEndDateInput.addEventListener('change', updatePropagatePreview);
+    els.propagateWeekIntervalSlider.addEventListener('input', (e) => {
+      setPropagateWeekIntervalValue(e.target.value);
+      updatePropagatePreview();
+    });
+    els.propagateWeekIntervalNumber.addEventListener('change', (e) => {
+      setPropagateWeekIntervalValue(e.target.value);
+      updatePropagatePreview();
+    });
+    els.propagateWeekIntervalChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('.habit-chip');
+      if (chip) {
+        setPropagateWeekIntervalValue(chip.dataset.weeks);
+        updatePropagatePreview();
+      }
+    });
     els.propagateForm.addEventListener('submit', handlePropagateFormSubmit);
 
     // 365-Day Year Overview Modal events
