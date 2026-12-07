@@ -37,6 +37,7 @@
     lastSyncedAt: null
   };
   let cloudSyncTimer = null;
+  let startupCloudPullOk = false;
 
   // Timeline spacing / zoom presets (all divisible by 12 five-minute slots per hour)
   const TIMELINE_ZOOM_LEVELS = [
@@ -59,6 +60,8 @@
   };
 
   let noteDebounceTimer = null;
+  let deferredInstallPrompt = null;
+  let swRegistrationPromise = null;
 
   // =========================================================================
   // DOM REFERENCES
@@ -84,6 +87,7 @@
     sleepMetricLabel: $('sleepMetricLabel'),
 
     categoryFilterList: $('categoryFilterList'),
+    installAppBtn: $('installAppBtn'),
     openNotifyModalBtn: $('openNotifyModalBtn'),
     sidebarNotifyPill: $('sidebarNotifyPill'),
     openSleepModalBtn: $('openSleepModalBtn'),
@@ -237,9 +241,16 @@
     cloudPullBtn: $('cloudPullBtn'),
     vercelSetupGuide: $('vercelSetupGuide'),
 
-    // iPhone ntfy Notification Modal
+    // iPhone Notification Modal (Web Push + ntfy)
     notifyModalOverlay: $('notifyModalOverlay'),
     closeNotifyModalBtn: $('closeNotifyModalBtn'),
+    webPushSection: $('webPushSection'),
+    webPushStatusBadge: $('webPushStatusBadge'),
+    webPushPrereqBox: $('webPushPrereqBox'),
+    webPushLeadSelect: $('webPushLeadSelect'),
+    webPushEnableBtn: $('webPushEnableBtn'),
+    webPushTestBtn: $('webPushTestBtn'),
+    webPushDisableBtn: $('webPushDisableBtn'),
     ntfyTopicInput: $('ntfyTopicInput'),
     ntfyGenerateTopicBtn: $('ntfyGenerateTopicBtn'),
     ntfyCopyTopicBtn: $('ntfyCopyTopicBtn'),
@@ -253,6 +264,11 @@
     ntfyTestBtn: $('ntfyTestBtn'),
     ntfySaveOnlyBtn: $('ntfySaveOnlyBtn'),
     ntfyScheduleAllBtn: $('ntfyScheduleAllBtn'),
+
+    // Install PWA Guide Modal
+    installGuideModalOverlay: $('installGuideModalOverlay'),
+    closeInstallGuideModalBtn: $('closeInstallGuideModalBtn'),
+    gotItInstallGuideBtn: $('gotItInstallGuideBtn'),
 
     // Sleep Schedule Modal
     sleepModalOverlay: $('sleepModalOverlay'),
@@ -303,6 +319,7 @@
     persist();
     renderAll();
     showToast('Đã hoàn tác thay đổi hàng loạt thành công.');
+    runSilentAutoWebPushSchedule();
   }
 
   function showToast(message, options) {
@@ -341,6 +358,7 @@
     cloudStatus.state = 'syncing';
     renderSyncBadge();
     cloudSyncTimer = setTimeout(async () => {
+      cloudSyncTimer = null;
       try {
         await S.pushToCloud(state, state.settings.syncKey);
         cloudStatus.state = 'synced';
@@ -350,6 +368,41 @@
       }
       renderSyncBadge();
     }, 1500);
+  }
+
+  /** Push state to Cloud immediately (bypassing 1.5s debounce) so push-fire sees fresh task times */
+  async function flushCloudPushNow() {
+    if (
+      !state ||
+      !state.settings.autoSync ||
+      !startupCloudPullOk ||
+      !state.settings.syncKey ||
+      state.settings.syncKey.trim().length < 6
+    ) {
+      return false;
+    }
+    if (cloudStatus.checked && !cloudStatus.cloudConfigured) {
+      return false;
+    }
+    if (cloudSyncTimer) {
+      clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = null;
+    }
+    cloudStatus.state = 'syncing';
+    renderSyncBadge();
+    try {
+      await S.pushToCloud(state, state.settings.syncKey);
+      cloudStatus.state = 'synced';
+      cloudStatus.lastSyncedAt = Date.now();
+      cloudStatus.available = true;
+      cloudStatus.cloudConfigured = true;
+      renderSyncBadge();
+      return true;
+    } catch (_) {
+      cloudStatus.state = 'error';
+      renderSyncBadge();
+      return false;
+    }
   }
 
   function renderSyncBadge() {
@@ -803,6 +856,7 @@
       renderAll();
       if (removedCount > 0) {
         showToast(`Đã xóa "${prop.task.title}" khỏi ${daysTouched} ngày tiếp theo.`, { undo: true });
+        if (getWebPushSettings().enabled) flushCloudPushNow();
       } else {
         showToast(`Không tìm thấy "${prop.task.title}" ở các ngày tiếp theo.`);
       }
@@ -813,6 +867,7 @@
         ? `${count} ngày ${U.getWeekdayFull(prop.date)} tiếp theo`
         : `${count} ngày tiếp theo`;
       showToast(`Đã áp dụng "${prop.task.title}" cho ${scopeLabel}.`, { undo: true });
+      runSilentAutoWebPushSchedule();
     }
   }
 
@@ -1480,6 +1535,11 @@
       U.playChime('complete', state.settings.soundEnabled);
     }
     renderAll();
+    if (found.task.completed) {
+      if (getWebPushSettings().enabled) flushCloudPushNow();
+    } else if (found.task.startTime) {
+      maybeAutoScheduleTaskWebPush(found.task);
+    }
   }
 
   function deleteTask(taskId) {
@@ -1493,6 +1553,7 @@
     S.setTasksForDate(state, found.dateKey, list);
     persist();
     renderAll();
+    if (getWebPushSettings().enabled) flushCloudPushNow();
 
     showToast(`Đã xóa "${removed.title}" ở ngày ${U.formatShortDate(found.dateKey)}`);
     showProposalBanner({
@@ -1510,6 +1571,7 @@
     found.task.startTime = null;
     persist();
     renderAll();
+    if (getWebPushSettings().enabled) flushCloudPushNow();
 
     showToast('Đã chuyển công việc về danh sách chưa xếp giờ');
     showProposalBanner({
@@ -1976,6 +2038,11 @@
     }
 
     maybeAutoScheduleTaskToIphone(savedTask);
+    if (propagatedCount > 0) {
+      runSilentAutoWebPushSchedule();
+    } else {
+      maybeAutoScheduleTaskWebPush(savedTask);
+    }
   }
 
   // =========================================================================
@@ -2028,6 +2095,11 @@
       prevMatch: { seriesId: null, title: newTask.title },
       message: `Bạn vừa thêm "${newTask.title}"${startTime ? ` lúc ${startTime}` : ''} cho ngày ${U.formatShortDate(selectedDate)}. Áp dụng cho các ngày tiếp theo?`
     });
+
+    if (startTime) {
+      maybeAutoScheduleTaskToIphone(newTask);
+      maybeAutoScheduleTaskWebPush(newTask);
+    }
   }
 
   // =========================================================================
@@ -2143,6 +2215,8 @@
         prevMatch,
         message: `Bạn vừa xếp "${found.task.title}" lúc ${newStart} ngày ${U.formatShortDate(found.dateKey)}. Áp dụng khung giờ này cho các ngày tiếp theo?`
       });
+      maybeAutoScheduleTaskToIphone(found.task);
+      maybeAutoScheduleTaskWebPush(found.task);
     });
   }
 
@@ -2200,6 +2274,8 @@
           prevMatch,
           message: `Bạn vừa dời "${task.title}" sang ${newStartStr} (${U.formatShortDate(task.date)}). Cập nhật giờ mới này cho tất cả các ngày tiếp theo?`
         });
+        maybeAutoScheduleTaskToIphone(task);
+        maybeAutoScheduleTaskWebPush(task);
       } else {
         renderTimelineBlocks();
       }
@@ -2254,6 +2330,7 @@
           prevMatch,
           message: `Bạn vừa đổi thời lượng "${task.title}" thành ${U.formatDuration(newDuration)} (${U.formatShortDate(task.date)}). Áp dụng cho các ngày tiếp theo?`
         });
+        if (getWebPushSettings().enabled) flushCloudPushNow();
       } else {
         renderTimelineBlocks();
       }
@@ -2289,6 +2366,11 @@
 
   function updateNotifySidebarPill() {
     if (!state) return;
+    const wp = getWebPushSettings();
+    if (wp.enabled) {
+      els.sidebarNotifyPill.textContent = 'Đã bật';
+      return;
+    }
     const cfg = getNtfySettings();
     if (!cfg.topic) {
       els.sidebarNotifyPill.textContent = 'Cài đặt';
@@ -2300,6 +2382,445 @@
       els.sidebarNotifyPill.textContent = 'Tự động 365';
     } else {
       els.sidebarNotifyPill.textContent = activeScheduled > 0 ? `Đã hẹn ${activeScheduled}` : 'Tự động';
+    }
+  }
+
+  // =========================================================================
+  // PWA INSTALLABILITY & NATIVE IOS WEB PUSH
+  // =========================================================================
+  function isStandaloneMode() {
+    return Boolean(
+      (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) ||
+      global.navigator.standalone === true
+    );
+  }
+
+  function isIosDevice() {
+    const ua = (global.navigator && global.navigator.userAgent) || '';
+    if (/iPhone|iPad|iPod/i.test(ua)) return true;
+    return Boolean(
+      global.navigator &&
+      global.navigator.platform === 'MacIntel' &&
+      global.navigator.maxTouchPoints > 1
+    );
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return null;
+    if (!global.location || (global.location.protocol !== 'https:' && global.location.protocol !== 'http:')) {
+      return null;
+    }
+    if (!swRegistrationPromise) {
+      swRegistrationPromise = navigator.serviceWorker
+        .register('/sw.js', { scope: '/' })
+        .catch((err) => {
+          console.warn('[SW] Không thể đăng ký sw.js:', err);
+          swRegistrationPromise = null;
+          return null;
+        });
+    }
+    return swRegistrationPromise;
+  }
+
+  function updateInstallButtonVisibility() {
+    if (!els.installAppBtn) return;
+    if (isStandaloneMode()) {
+      els.installAppBtn.hidden = true;
+      return;
+    }
+    els.installAppBtn.hidden = false;
+  }
+
+  function setupPwaInstallListeners() {
+    updateInstallButtonVisibility();
+
+    global.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateInstallButtonVisibility();
+    });
+
+    global.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      updateInstallButtonVisibility();
+      showToast('Đã cài ứng dụng Nhịp Ngày thành công! 🎉');
+    });
+
+    if (global.matchMedia) {
+      const mql = global.matchMedia('(display-mode: standalone)');
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', updateInstallButtonVisibility);
+      }
+    }
+  }
+
+  async function handleInstallAppClick() {
+    closeMobileSidebar();
+    if (deferredInstallPrompt) {
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      try {
+        await promptEvent.prompt();
+        await promptEvent.userChoice;
+      } catch (_) {
+        // Ignore user dismissal
+      }
+      updateInstallButtonVisibility();
+      return;
+    }
+    openInstallGuideModal();
+  }
+
+  function openInstallGuideModal() {
+    els.installGuideModalOverlay.hidden = false;
+    els.installGuideModalOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeInstallGuideModal() {
+    els.installGuideModalOverlay.hidden = true;
+    els.installGuideModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function getWebPushSettings() {
+    if (!state.settings.webPush || typeof state.settings.webPush !== 'object') {
+      state.settings.webPush = {
+        enabled: false,
+        leadMinutes: 5
+      };
+    }
+    return state.settings.webPush;
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = global.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function getLocalPushSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in global)) return null;
+    if (!global.location || (global.location.protocol !== 'https:' && global.location.protocol !== 'http:')) {
+      return null;
+    }
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      if (!reg || !reg.pushManager) return null;
+      return await reg.pushManager.getSubscription();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function renderWebPushSection() {
+    if (!els.webPushSection || !state) return;
+    const wp = getWebPushSettings();
+    els.webPushLeadSelect.value = String(wp.leadMinutes != null ? wp.leadMinutes : 5);
+
+    const hasSyncKey = Boolean(state.settings.syncKey && state.settings.syncKey.trim().length >= 6);
+    const needsIosInstall = isIosDevice() && !isStandaloneMode();
+    const localSub = await getLocalPushSubscription();
+
+    if (wp.enabled && localSub) {
+      els.webPushStatusBadge.textContent = 'Đang bật ✓';
+      els.webPushStatusBadge.classList.add('is-active');
+    } else if (wp.enabled) {
+      els.webPushStatusBadge.textContent = 'Đã bật (Cloud) ✓';
+      els.webPushStatusBadge.classList.add('is-active');
+    } else {
+      els.webPushStatusBadge.textContent = 'Chưa bật';
+      els.webPushStatusBadge.classList.remove('is-active');
+    }
+
+    if (!hasSyncKey) {
+      els.webPushPrereqBox.hidden = false;
+      els.webPushPrereqBox.innerHTML = `
+        <span>⚠️ Cần bật <strong>Đồng bộ Cloud</strong> (đặt Mã đồng bộ cá nhân) trước để máy chủ đọc lịch gửi thông báo đúng giờ.</span>
+        <button type="button" class="btn-subtle sm" id="webPushOpenSyncBtn">Đặt Mã đồng bộ</button>
+      `;
+      const btn = $('webPushOpenSyncBtn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          closeNotifyModal();
+          openSyncModal();
+        });
+      }
+    } else if (needsIosInstall) {
+      els.webPushPrereqBox.hidden = false;
+      els.webPushPrereqBox.innerHTML = `
+        <span>📲 Trên iPhone, hãy <strong>Thêm vào MH chính</strong> rồi mở app từ icon để bật thông báo đẩy iOS.</span>
+        <button type="button" class="btn-subtle sm" id="webPushOpenIosGuideBtn">Xem cách cài</button>
+      `;
+      const btn = $('webPushOpenIosGuideBtn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          closeNotifyModal();
+          openInstallGuideModal();
+        });
+      }
+    } else if (wp.enabled && !state.settings.autoSync) {
+      els.webPushPrereqBox.hidden = false;
+      els.webPushPrereqBox.innerHTML = `
+        <span>⚠️ Tự động đồng bộ đang tắt — thông báo có thể theo lịch cũ.</span>
+        <button type="button" class="btn-subtle sm" id="webPushEnableAutoSyncBtn">Bật tự động đồng bộ</button>
+      `;
+      const btn = $('webPushEnableAutoSyncBtn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          closeNotifyModal();
+          openSyncModal();
+        });
+      }
+    } else {
+      els.webPushPrereqBox.hidden = true;
+      els.webPushPrereqBox.innerHTML = '';
+    }
+
+    if (wp.enabled && localSub) {
+      els.webPushEnableBtn.textContent = 'Đã bật thông báo ✓';
+    } else if (wp.enabled && !localSub) {
+      els.webPushEnableBtn.textContent = 'Bật thông báo trên máy này';
+    } else {
+      els.webPushEnableBtn.textContent = 'Bật thông báo';
+    }
+
+    els.webPushTestBtn.disabled = !hasSyncKey || (!wp.enabled && !localSub);
+    els.webPushDisableBtn.hidden = !wp.enabled && !localSub;
+  }
+
+  async function handleEnableWebPushClick() {
+    const syncKey = (state.settings.syncKey || '').trim();
+    if (syncKey.length < 6) {
+      showToast('Cần bật đồng bộ Cloud (đặt Mã đồng bộ cá nhân) trước để máy chủ đọc lịch gửi thông báo.');
+      closeNotifyModal();
+      openSyncModal();
+      return;
+    }
+
+    if (!state.settings.autoSync) {
+      showToast('Cần bật Tự động đồng bộ Cloud trước để máy chủ luôn có lịch mới nhất');
+      closeNotifyModal();
+      openSyncModal();
+      return;
+    }
+
+    if (isIosDevice() && !isStandaloneMode()) {
+      closeNotifyModal();
+      openInstallGuideModal();
+      return;
+    }
+
+    if (!('Notification' in global) || !('serviceWorker' in navigator) || !('PushManager' in global)) {
+      showToast('Thiết bị/trình duyệt này chưa hỗ trợ Web Push (iPhone cần iOS 16.4+ và mở từ icon MH chính).');
+      return;
+    }
+
+    // Critical for iOS Safari: Notification.requestPermission() MUST run directly inside click gesture
+    let permission;
+    try {
+      permission = await Notification.requestPermission();
+    } catch (_) {
+      showToast('Không thể yêu cầu quyền thông báo trên thiết bị này.');
+      return;
+    }
+
+    if (permission !== 'granted') {
+      showToast('Bạn chưa cho phép thông báo. Hãy bật quyền Thông báo trong Cài đặt thiết bị.');
+      renderWebPushSection();
+      return;
+    }
+
+    els.webPushEnableBtn.disabled = true;
+    els.webPushEnableBtn.textContent = 'Đang bật...';
+
+    try {
+      let reg = await navigator.serviceWorker.getRegistration('/');
+      if (!reg) {
+        reg = await registerServiceWorker();
+      }
+      reg = await navigator.serviceWorker.ready;
+      if (!reg || !reg.pushManager) {
+        throw new Error('Service Worker chưa sẵn sàng cho thông báo đẩy.');
+      }
+
+      const vapidPublicKey = await S.fetchVapidPublicKey();
+      const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+
+      let subscription = null;
+      try {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey
+        });
+      } catch (subErr) {
+        const existing = await reg.pushManager.getSubscription();
+        if (existing) {
+          await existing.unsubscribe().catch(() => {});
+          subscription = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey
+          });
+        } else {
+          throw subErr;
+        }
+      }
+
+      const wp = getWebPushSettings();
+      const rawLead = Number(els.webPushLeadSelect.value);
+      wp.enabled = true;
+      wp.leadMinutes = [0, 5, 10, 15, 30].includes(rawLead) ? rawLead : 5;
+
+      persist(true);
+      await flushCloudPushNow();
+      await S.saveWebPushSubscription(
+        syncKey,
+        typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription
+      );
+
+      updateNotifySidebarPill();
+      await renderWebPushSection();
+      showToast('Đã bật thông báo đẩy trực tiếp thành công! 🔔');
+
+      runSilentAutoWebPushSchedule();
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Không thể bật thông báo đẩy.');
+    } finally {
+      els.webPushEnableBtn.disabled = false;
+      await renderWebPushSection();
+    }
+  }
+
+  async function handleWebPushTestClick() {
+    const syncKey = (state.settings.syncKey || '').trim();
+    if (syncKey.length < 6) {
+      showToast('Vui lòng đặt Mã đồng bộ Cloud trước.');
+      return;
+    }
+
+    const origText = els.webPushTestBtn.textContent;
+    els.webPushTestBtn.disabled = true;
+    els.webPushTestBtn.textContent = 'Đang gửi...';
+    try {
+      const res = await S.sendWebPushTest(syncKey);
+      if (res.sent > 0) {
+        showToast('Đã gửi thông báo đẩy thử! Kiểm tra màn hình khóa iPhone của bạn nhé 🔔');
+      } else {
+        showToast('Không có thiết bị nào nhận được thông báo thử. Hãy bấm "Bật thông báo" lại.');
+      }
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Lỗi gửi thông báo thử.');
+    } finally {
+      els.webPushTestBtn.disabled = false;
+      els.webPushTestBtn.textContent = origText;
+      renderWebPushSection();
+    }
+  }
+
+  async function handleWebPushDisableClick() {
+    const syncKey = (state.settings.syncKey || '').trim();
+    els.webPushDisableBtn.disabled = true;
+    try {
+      const localSub = await getLocalPushSubscription();
+      if (localSub) {
+        if (syncKey.length >= 6 && localSub.endpoint) {
+          await S.deleteWebPushSubscription(syncKey, localSub.endpoint).catch(() => {});
+        }
+        await localSub.unsubscribe().catch(() => {});
+      }
+
+      const wp = getWebPushSettings();
+      wp.enabled = false;
+      persist(true);
+      if (syncKey.length >= 6) {
+        await flushCloudPushNow();
+      }
+      updateNotifySidebarPill();
+      await renderWebPushSection();
+      showToast('Đã tắt thông báo đẩy trực tiếp.');
+    } finally {
+      els.webPushDisableBtn.disabled = false;
+    }
+  }
+
+  async function handleWebPushLeadChange() {
+    const wp = getWebPushSettings();
+    const rawLead = Number(els.webPushLeadSelect.value);
+    wp.leadMinutes = [0, 5, 10, 15, 30].includes(rawLead) ? rawLead : 5;
+    persist(true);
+
+    if (wp.enabled && state.settings.syncKey && state.settings.syncKey.trim().length >= 6) {
+      await flushCloudPushNow();
+      await runSilentAutoWebPushSchedule();
+      showToast(`Đã cập nhật nhắc trước ${wp.leadMinutes === 0 ? 'đúng giờ' : wp.leadMinutes + ' phút'}.`);
+    }
+  }
+
+  function collectUpcomingTasksForWebPush(rangeDays = 2) {
+    const wp = getWebPushSettings();
+    const lead = Number.isFinite(Number(wp.leadMinutes)) ? Number(wp.leadMinutes) : 5;
+    const today = U.getTodayKey();
+    const now = Date.now();
+    const minFireMs = now + 3000;
+    const maxFireMs = now + 6 * 86400 * 1000;
+    const candidates = [];
+
+    for (let offset = 0; offset < rangeDays; offset++) {
+      const dateKey = U.addDays(today, offset);
+      const dayTasks = getTasksForDate(dateKey);
+      dayTasks.forEach(task => {
+        if (!task || !task.startTime || task.completed) return;
+        const fireMs = computeReminderFireMs(dateKey, task.startTime, lead);
+        if (!fireMs || fireMs <= minFireMs || fireMs > maxFireMs) return;
+        candidates.push({ fireMs, task: { ...task, date: dateKey } });
+      });
+    }
+
+    candidates.sort((a, b) => a.fireMs - b.fireMs);
+    return candidates.slice(0, 35).map(c => c.task);
+  }
+
+  async function runSilentAutoWebPushSchedule() {
+    if (!state) return;
+    const wp = getWebPushSettings();
+    const syncKey = (state.settings.syncKey || '').trim();
+    if (!wp.enabled || syncKey.length < 6) return;
+
+    try {
+      const pushed = await flushCloudPushNow();
+      if (!pushed) return;
+
+      const upcomingTasks = collectUpcomingTasksForWebPush(2);
+      if (upcomingTasks.length === 0) return;
+
+      await S.scheduleWebPushTasks(syncKey, upcomingTasks, wp.leadMinutes);
+    } catch (_) {
+      // Quiet fallback when offline or QStash not configured locally
+    }
+  }
+
+  async function maybeAutoScheduleTaskWebPush(task) {
+    if (!state || !task) return;
+    const wp = getWebPushSettings();
+    const syncKey = (state.settings.syncKey || '').trim();
+    if (!wp.enabled || syncKey.length < 6) return;
+
+    try {
+      // Always push state immediately first so /api/push-fire sees the new time & skips any old time
+      const pushed = await flushCloudPushNow();
+      if (!pushed) return;
+
+      if (!task.startTime || task.completed) return;
+      const fireMs = computeReminderFireMs(task.date, task.startTime, wp.leadMinutes);
+      const now = Date.now();
+      if (!fireMs || fireMs <= now + 3000 || fireMs > now + 6 * 86400 * 1000) return;
+
+      await S.scheduleWebPushTasks(syncKey, [task], wp.leadMinutes);
+    } catch (_) {
+      // Quiet fallback so editing stays instantaneous
     }
   }
 
@@ -2396,6 +2917,7 @@
     els.ntfyPomodoroCheck.checked = cfg.notifyPomodoro !== false;
     els.ntfyAutoEditCheck.checked = cfg.autoNotifyOnEdit !== false;
 
+    renderWebPushSection();
     renderAutoDailyBanner();
     renderNotifyPreviewList();
     els.notifyModalOverlay.hidden = false;
@@ -2897,6 +3419,11 @@
     }
 
     maybeAutoScheduleTaskToIphone(existing);
+    if (propagatedCount > 0) {
+      runSilentAutoWebPushSchedule();
+    } else {
+      maybeAutoScheduleTaskWebPush(existing);
+    }
   }
 
   function handleDeleteSleepFromModal() {
@@ -2979,6 +3506,7 @@
     if (count > 0) {
       const freqNote = scope === 'same-weekday' && weekInterval > 1 ? ` (mỗi ${weekInterval} tuần/lần)` : '';
       showToast(`Đã áp dụng lịch ngày ${U.formatShortDate(selectedDate)} cho ${count} ngày tiếp theo${freqNote}!`, { undo: true });
+      runSilentAutoWebPushSchedule();
     }
   }
 
@@ -3191,6 +3719,7 @@
     try {
       await S.pushToCloud(state, key);
       cloudStatus.state = 'synced';
+      startupCloudPullOk = true;
       cloudStatus.lastSyncedAt = Date.now();
       renderSyncBadge();
       renderSyncModalSummary();
@@ -3217,6 +3746,7 @@
       const result = await S.pullFromCloud(key);
       if (!result.found) {
         cloudStatus.state = 'synced';
+        startupCloudPullOk = true;
         renderSyncBadge();
         showToast('Chưa có bản sao lưu nào trên Cloud cho mã đồng bộ này.');
         return;
@@ -3227,12 +3757,14 @@
       state.settings.autoSync = els.autoSyncCheck.checked;
       await S.saveStateAsync(state);
       cloudStatus.state = 'synced';
+      startupCloudPullOk = true;
       cloudStatus.lastSyncedAt = Date.now();
       applyTheme();
       applySoundIcon();
       applyTimelineZoomUI();
       renderAll();
       renderSyncModalSummary();
+      updateNotifySidebarPill();
       showToast('Đã tải toàn bộ dữ liệu 365 ngày từ Cloud Vercel về máy!', { undo: true });
     } catch (err) {
       cloudStatus.state = 'error';
@@ -3387,6 +3919,7 @@
 
     if (added > 0) {
       showToast(`Đã thêm ${added} khung giờ từ mẫu "${tpl.title}"`);
+      runSilentAutoWebPushSchedule();
       // Propose propagating the entire newly applied day schedule to following days!
       openPropagatePromptAfterDayChange(`Bạn vừa áp dụng mẫu "${tpl.title}" cho ngày ${U.formatShortDate(selectedDate)}.`);
     } else {
@@ -3447,6 +3980,7 @@
     persist();
     renderAll();
     showToast(moved > 0 ? `Đã chuyển ${moved} việc chưa xong từ ${U.formatShortDate(prevDate)}` : 'Các việc dang dở hôm qua đã có trong ngày này.');
+    if (moved > 0) runSilentAutoWebPushSchedule();
   }
 
   function copyYesterdaySchedule() {
@@ -3482,6 +4016,7 @@
     closeTemplatesModal();
     renderAll();
     showToast(copied > 0 ? `Đã sao chép ${copied} công việc từ hôm qua` : 'Toàn bộ việc hôm qua đã có trong ngày này.');
+    if (copied > 0) runSilentAutoWebPushSchedule();
   }
 
   function clearSelectedDayTasks() {
@@ -3498,6 +4033,7 @@
     closeTemplatesModal();
     renderAll();
     showToast('Đã xóa toàn bộ công việc trong ngày', { undo: true });
+    if (getWebPushSettings().enabled) flushCloudPushNow();
   }
 
   function openAnalyticsModal() {
@@ -3845,6 +4381,7 @@
         const count = propagateFullDaySchedule(date, 'all-following', S.getPropagationEndDate(state, date), 'overwrite');
         renderAll();
         showToast(`Đã áp dụng toàn bộ lịch ngày ${U.formatShortDate(date)} cho ${count} ngày tiếp theo!`, { undo: true });
+        runSilentAutoWebPushSchedule();
       } else {
         executeProposal('all-following');
       }
@@ -3856,6 +4393,7 @@
         const count = propagateFullDaySchedule(date, 'same-weekday', S.getPropagationEndDate(state, date), 'overwrite');
         renderAll();
         showToast(`Đã áp dụng lịch ngày này cho ${count} ngày ${U.getWeekdayFull(date)} tiếp theo!`, { undo: true });
+        runSilentAutoWebPushSchedule();
       } else {
         executeProposal('same-weekday');
       }
@@ -3863,7 +4401,23 @@
     els.proposalOpenFullDayBtn.addEventListener('click', openPropagateModal);
     els.proposalDismissBtn.addEventListener('click', hideProposalBanner);
 
-    // iPhone ntfy Notification Modal events
+    // PWA Install Guide & Button events
+    if (els.installAppBtn) {
+      els.installAppBtn.addEventListener('click', handleInstallAppClick);
+    }
+    if (els.closeInstallGuideModalBtn) {
+      els.closeInstallGuideModalBtn.addEventListener('click', closeInstallGuideModal);
+    }
+    if (els.gotItInstallGuideBtn) {
+      els.gotItInstallGuideBtn.addEventListener('click', closeInstallGuideModal);
+    }
+    if (els.installGuideModalOverlay) {
+      els.installGuideModalOverlay.addEventListener('click', (e) => {
+        if (e.target === els.installGuideModalOverlay) closeInstallGuideModal();
+      });
+    }
+
+    // iPhone Notification Modal (Web Push + ntfy) events
     els.openNotifyModalBtn.addEventListener('click', () => {
       closeMobileSidebar();
       openNotifyModal();
@@ -3872,6 +4426,10 @@
     els.notifyModalOverlay.addEventListener('click', (e) => {
       if (e.target === els.notifyModalOverlay) closeNotifyModal();
     });
+    els.webPushEnableBtn.addEventListener('click', handleEnableWebPushClick);
+    els.webPushTestBtn.addEventListener('click', handleWebPushTestClick);
+    els.webPushDisableBtn.addEventListener('click', handleWebPushDisableClick);
+    els.webPushLeadSelect.addEventListener('change', handleWebPushLeadChange);
     els.ntfyGenerateTopicBtn.addEventListener('click', generateRandomNtfyTopic);
     els.ntfyCopyTopicBtn.addEventListener('click', copyNtfyTopic);
     els.ntfyLeadSelect.addEventListener('change', renderNotifyPreviewList);
@@ -4054,6 +4612,7 @@
       if (e.key === 'Escape') {
         closeTaskModal();
         closeNotifyModal();
+        closeInstallGuideModal();
         closeSleepModal();
         closeTemplatesModal();
         closeAnalyticsModal();
@@ -4070,6 +4629,7 @@
       const anyModalOpen =
         !els.taskModalOverlay.hidden ||
         !els.notifyModalOverlay.hidden ||
+        !els.installGuideModalOverlay.hidden ||
         !els.sleepModalOverlay.hidden ||
         !els.templatesModalOverlay.hidden ||
         !els.analyticsModalOverlay.hidden ||
@@ -4099,6 +4659,8 @@
   // INITIALIZATION
   // =========================================================================
   async function init() {
+    registerServiceWorker();
+    setupPwaInstallListeners();
     populateCategorySelect();
     setupTimelineInteractions();
     bindEvents();
@@ -4137,19 +4699,23 @@
           applySoundIcon();
           applyTimelineZoomUI();
           renderAll();
+          updateNotifySidebarPill();
           showToast('Đã tự động đồng bộ bản lịch mới nhất từ Cloud Vercel.');
         }
+        startupCloudPullOk = true;
         cloudStatus.state = 'synced';
         cloudStatus.lastSyncedAt = Date.now();
         renderSyncBadge();
       } catch (_) {
+        startupCloudPullOk = false;
         cloudStatus.state = 'error';
         renderSyncBadge();
       }
     }
 
-    // Automatically queue today's & tomorrow's reminders whenever Auto-Daily mode is enabled
+    // Automatically queue today's & tomorrow's reminders whenever Auto-Daily / Web Push is enabled
     runSilentAutoDailySchedule();
+    runSilentAutoWebPushSchedule();
   }
 
   init();

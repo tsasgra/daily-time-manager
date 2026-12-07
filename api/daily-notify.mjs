@@ -1,4 +1,9 @@
 import { handleSchedule } from '@vercel/schedules';
+import {
+  PUSH_SUBSCRIBERS_SET_KEY,
+  buildPushHashKeyFromRedisKey,
+  schedulePushForTask
+} from './_lib/push.mjs';
 
 const SUBSCRIBERS_SET_KEY = 'nhipngay:v2:notify_subscribers';
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Ho_Chi_Minh (UTC+7, no DST)
@@ -115,12 +120,6 @@ export const POST = handleSchedule(async (metadata) => {
     }
   }
 
-  const subscriberKeys = await runRedis(redis, ['SMEMBERS', SUBSCRIBERS_SET_KEY]);
-  if (!Array.isArray(subscriberKeys) || subscriberKeys.length === 0) {
-    console.log('[daily-notify] No subscribers registered.');
-    return;
-  }
-
   const nowMs = Date.now();
   const maxWindowMs = nowMs + WINDOW_HOURS * 3600000;
   const todayKey = getVietnamDateKey(0, nowMs);
@@ -129,83 +128,143 @@ export const POST = handleSchedule(async (metadata) => {
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/`
     : 'https://daily-time-manager-ashen.vercel.app/';
 
-  let totalScheduled = 0;
+  // =========================================================================
+  // 1. EXISTING NTFY SUBSCRIBERS LOOP (100% preserved)
+  // =========================================================================
+  const subscriberKeys = await runRedis(redis, ['SMEMBERS', SUBSCRIBERS_SET_KEY]);
+  let totalNtfyScheduled = 0;
 
-  for (const redisKey of subscriberKeys) {
-    try {
-      const raw = await runRedis(redis, ['GET', redisKey]);
-      if (!raw) continue;
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      const data = parsed.data || parsed;
-      const ntfy = data && data.settings && data.settings.ntfy;
+  if (Array.isArray(subscriberKeys) && subscriberKeys.length > 0) {
+    for (const redisKey of subscriberKeys) {
+      try {
+        const raw = await runRedis(redis, ['GET', redisKey]);
+        if (!raw) continue;
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const data = parsed.data || parsed;
+        const ntfy = data && data.settings && data.settings.ntfy;
 
-      if (!ntfy || typeof ntfy.topic !== 'string' || !/^[a-zA-Z0-9_-]{4,64}$/.test(ntfy.topic.trim())) {
-        continue;
-      }
-      if (ntfy.autoDailyServer === false) continue;
-
-      const topic = ntfy.topic.trim();
-      const serverUrl = isSafeHttpsUrl(ntfy.serverUrl)
-        ? ntfy.serverUrl.trim().replace(/\/+$/, '')
-        : 'https://ntfy.sh';
-      const leadMinutes = Number(ntfy.leadMinutes);
-      const lead = Number.isFinite(leadMinutes) && leadMinutes >= 0 ? leadMinutes : 5;
-      const tasksByDate = (data && data.tasksByDate) || {};
-
-      for (const dateKey of [todayKey, tomorrowKey]) {
-        const dayTasks = Array.isArray(tasksByDate[dateKey]) ? tasksByDate[dateKey] : [];
-        const sentSetKey = `nhipngay:v2:sent:${redisKey}:${dateKey}`;
-
-        for (const task of dayTasks) {
-          if (!task || !task.startTime || task.completed) continue;
-          const startUtcMs = vietnamDateTimeToUtcMs(dateKey, task.startTime);
-          if (!startUtcMs) continue;
-
-          const fireMs = startUtcMs - lead * 60000;
-          const delaySec = Math.round((fireMs - Date.now()) / 1000);
-          if (delaySec < MIN_DELAY_SEC || fireMs > maxWindowMs) continue;
-
-          const fingerprint = `${task.id}|${dateKey}|${task.startTime}|${task.duration}|${lead}`;
-          const alreadySent = await runRedis(redis, ['SISMEMBER', sentSetKey, fingerprint]);
-          if (alreadySent) continue;
-
-          const isSleep = task.category === 'sleep' || task.seriesId === 's_daily_sleep';
-          const endLabel = formatEndTime(task.startTime, task.duration);
-          const durLabel = formatDurationCompact(task.duration);
-          const catName = CATEGORY_NAMES[task.category] || 'Công việc';
-
-          const payload = {
-            topic,
-            title: isSleep
-              ? (lead > 0 ? `🌙 Chuẩn bị đi ngủ (còn ${lead}p)` : `🌙 Đến giờ đi ngủ (${task.startTime} → dậy ${endLabel})`)
-              : (lead > 0 ? `⏰ Còn ${lead}p: ${task.title}` : `⏰ Đến giờ: ${task.title}`),
-            message: isSleep
-              ? `Khung ngủ ${task.startTime}–${endLabel} (${durLabel}). ${task.notes || 'Hạn chế màn hình để ngủ đủ giấc nhé!'}`
-              : `${task.startTime}–${endLabel} (${durLabel}) • ${catName}` + (task.notes ? `\n${task.notes}` : ''),
-            priority: (isSleep || task.priority === 'high' || task.highlight) ? 4 : 3,
-            tags: isSleep ? ['crescent_moon', 'alarm_clock'] : (task.highlight ? ['star', 'alarm_clock'] : ['alarm_clock']),
-            click: appUrl,
-            delay: `${delaySec}s`
-          };
-
-          const resp = await fetch(`${serverUrl}/`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
-            body: JSON.stringify(payload)
-          });
-
-          if (resp.ok) {
-            totalScheduled++;
-            await runRedis(redis, ['SADD', sentSetKey, fingerprint]);
-            await runRedis(redis, ['EXPIRE', sentSetKey, '259200']);
-          }
-          await sleep(120);
+        if (!ntfy || typeof ntfy.topic !== 'string' || !/^[a-zA-Z0-9_-]{4,64}$/.test(ntfy.topic.trim())) {
+          continue;
         }
+        if (ntfy.autoDailyServer === false) continue;
+
+        const topic = ntfy.topic.trim();
+        const serverUrl = isSafeHttpsUrl(ntfy.serverUrl)
+          ? ntfy.serverUrl.trim().replace(/\/+$/, '')
+          : 'https://ntfy.sh';
+        const leadMinutes = Number(ntfy.leadMinutes);
+        const lead = Number.isFinite(leadMinutes) && leadMinutes >= 0 ? leadMinutes : 5;
+        const tasksByDate = (data && data.tasksByDate) || {};
+
+        for (const dateKey of [todayKey, tomorrowKey]) {
+          const dayTasks = Array.isArray(tasksByDate[dateKey]) ? tasksByDate[dateKey] : [];
+          const sentSetKey = `nhipngay:v2:sent:${redisKey}:${dateKey}`;
+
+          for (const task of dayTasks) {
+            if (!task || !task.startTime || task.completed) continue;
+            const startUtcMs = vietnamDateTimeToUtcMs(dateKey, task.startTime);
+            if (!startUtcMs) continue;
+
+            const fireMs = startUtcMs - lead * 60000;
+            const delaySec = Math.round((fireMs - Date.now()) / 1000);
+            if (delaySec < MIN_DELAY_SEC || fireMs > maxWindowMs) continue;
+
+            const fingerprint = `${task.id}|${dateKey}|${task.startTime}|${task.duration}|${lead}`;
+            const alreadySent = await runRedis(redis, ['SISMEMBER', sentSetKey, fingerprint]);
+            if (alreadySent) continue;
+
+            const isSleep = task.category === 'sleep' || task.seriesId === 's_daily_sleep';
+            const endLabel = formatEndTime(task.startTime, task.duration);
+            const durLabel = formatDurationCompact(task.duration);
+            const catName = CATEGORY_NAMES[task.category] || 'Công việc';
+
+            const payload = {
+              topic,
+              title: isSleep
+                ? (lead > 0 ? `🌙 Chuẩn bị đi ngủ (còn ${lead}p)` : `🌙 Đến giờ đi ngủ (${task.startTime} → dậy ${endLabel})`)
+                : (lead > 0 ? `⏰ Còn ${lead}p: ${task.title}` : `⏰ Đến giờ: ${task.title}`),
+              message: isSleep
+                ? `Khung ngủ ${task.startTime}–${endLabel} (${durLabel}). ${task.notes || 'Hạn chế màn hình để ngủ đủ giấc nhé!'}`
+                : `${task.startTime}–${endLabel} (${durLabel}) • ${catName}` + (task.notes ? `\n${task.notes}` : ''),
+              priority: (isSleep || task.priority === 'high' || task.highlight) ? 4 : 3,
+              tags: isSleep ? ['crescent_moon', 'alarm_clock'] : (task.highlight ? ['star', 'alarm_clock'] : ['alarm_clock']),
+              click: appUrl,
+              delay: `${delaySec}s`
+            };
+
+            const resp = await fetch(`${serverUrl}/`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+              body: JSON.stringify(payload)
+            });
+
+            if (resp.ok) {
+              totalNtfyScheduled++;
+              await runRedis(redis, ['SADD', sentSetKey, fingerprint]);
+              await runRedis(redis, ['EXPIRE', sentSetKey, '259200']);
+            }
+            await sleep(120);
+          }
+        }
+      } catch (err) {
+        console.error(`[daily-notify] Error processing ntfy ${redisKey}:`, err && err.message);
       }
-    } catch (err) {
-      console.error(`[daily-notify] Error processing ${redisKey}:`, err && err.message);
     }
   }
 
-  console.log(`[daily-notify] Completed for ${todayKey} (+${tomorrowKey} buffer): scheduled ${totalScheduled} iPhone notifications.`);
+  // =========================================================================
+  // 2. NATIVE WEB PUSH SUBSCRIBERS LOOP (Upstash QStash -> /api/push-fire)
+  // =========================================================================
+  let totalWebPushScheduled = 0;
+  const hasQStash = Boolean((process.env.QSTASH_TOKEN || '').trim());
+  const pushSubscriberKeys = await runRedis(redis, ['SMEMBERS', PUSH_SUBSCRIBERS_SET_KEY]);
+
+  if (Array.isArray(pushSubscriberKeys) && pushSubscriberKeys.length > 0) {
+    if (!hasQStash) {
+      console.log('[daily-notify] QSTASH_TOKEN not configured — skipping Web Push scheduling.');
+    } else {
+      for (const redisKey of pushSubscriberKeys) {
+        try {
+          const pushHashKey = buildPushHashKeyFromRedisKey(redisKey);
+          const subCount = await runRedis(redis, ['HLEN', pushHashKey]);
+          if (!subCount || Number(subCount) === 0) {
+            await runRedis(redis, ['SREM', PUSH_SUBSCRIBERS_SET_KEY, redisKey]);
+            continue;
+          }
+
+          const raw = await runRedis(redis, ['GET', redisKey]);
+          if (!raw) continue;
+          const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          const data = parsed.data || parsed;
+          const webPush = data && data.settings && data.settings.webPush;
+
+          if (webPush && webPush.enabled === false) continue;
+
+          const rawLead = Number(webPush && webPush.leadMinutes);
+          const lead = Number.isFinite(rawLead) && rawLead >= 0 ? rawLead : 5;
+          const tasksByDate = (data && data.tasksByDate) || {};
+
+          for (const dateKey of [todayKey, tomorrowKey]) {
+            const dayTasks = Array.isArray(tasksByDate[dateKey]) ? tasksByDate[dateKey] : [];
+            for (const task of dayTasks) {
+              if (!task || !task.startTime || task.completed) continue;
+              const out = await schedulePushForTask(redisKey, task, dateKey, lead, {
+                redis,
+                maxWindowMs
+              });
+              if (out.scheduled) {
+                totalWebPushScheduled++;
+              }
+            }
+          }
+        } catch (err) {
+          console.error(`[daily-notify] Error processing Web Push ${redisKey}:`, err && err.message);
+        }
+      }
+    }
+  }
+
+  console.log(
+    `[daily-notify] Completed for ${todayKey} (+${tomorrowKey} buffer): ntfy=${totalNtfyScheduled}, webPush=${totalWebPushScheduled}.`
+  );
 });

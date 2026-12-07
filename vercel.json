@@ -7,6 +7,15 @@
     "api/notify.js": {
       "maxDuration": 25
     },
+    "api/push-subscribe.js": {
+      "maxDuration": 15
+    },
+    "api/push-schedule.js": {
+      "maxDuration": 25
+    },
+    "api/push-fire.js": {
+      "maxDuration": 20
+    },
     "api/daily-notify.mjs": {
       "maxDuration": 30,
       "experimentalTriggers": [
@@ -26,6 +35,13 @@
       "source": "/api/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, max-age=0" }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
       ]
     },
     {

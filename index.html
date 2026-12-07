@@ -9,7 +9,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Nhịp Ngày" />
-  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -100,9 +102,14 @@
       <!-- Quick Templates & Data Tools -->
       <section class="sidebar-section sidebar-footer-tools">
         <div class="section-caption">QUẢN LÝ 365 NGÀY & TIỆN ÍCH</div>
+        <button class="sidebar-action-btn install-app-btn" id="installAppBtn" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+          <span>Cài app</span>
+          <span class="sidebar-pill install-pill">MH chính</span>
+        </button>
         <button class="sidebar-action-btn" id="openNotifyModalBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span>Nhắc về iPhone (ntfy)</span>
+          <span>Thông báo về iPhone</span>
           <span class="sidebar-pill notify-pill" id="sidebarNotifyPill">Cài đặt</span>
         </button>
         <button class="sidebar-action-btn" id="openSleepModalBtn">
@@ -838,89 +845,193 @@
     </div>
   </div>
 
-  <!-- MODAL: IPHONE PUSH NOTIFICATIONS VIA NTFY -->
+  <!-- MODAL: IPHONE PUSH NOTIFICATIONS (WEB PUSH + NTFY) -->
   <div class="modal-overlay" id="notifyModalOverlay" hidden aria-hidden="true">
     <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="notifyModalTitle">
       <div class="modal-header">
-        <h3 id="notifyModalTitle">🔔 Thông báo đẩy về iPhone (ntfy)</h3>
+        <h3 id="notifyModalTitle">🔔 Thông báo đẩy về iPhone</h3>
         <button class="icon-btn sm" id="closeNotifyModalBtn" aria-label="Đóng">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
       <div class="modal-body">
-        <div class="sync-guide-box notify-guide-box">
-          <strong>Cài đặt trên iPhone trong 1 phút (miễn phí, báo ngay cả khi khóa màn hình):</strong>
-          <ol>
-            <li>Vào <strong>App Store</strong> tải ứng dụng miễn phí <strong>ntfy</strong> → mở app và chọn <strong>Cho phép thông báo (Allow Notifications)</strong>.</li>
-            <li>Trong app <strong>ntfy</strong>, bấm dấu <strong>+</strong> (Subscribe) → dán <strong>Tên kênh riêng</strong> ở ô bên dưới → bấm <strong>Subscribe</strong>.</li>
-            <li>Bấm nút <strong>Gửi thử ngay về iPhone</strong> bên dưới để kiểm tra tiếng ting-ting!</li>
-          </ol>
-        </div>
+        <!-- PRIMARY BLOCK: NATIVE IOS WEB PUSH -->
+        <div class="webpush-section" id="webPushSection">
+          <div class="webpush-header">
+            <h4 class="notify-section-heading">Thông báo trực tiếp trên iPhone (khuyên dùng)</h4>
+            <span class="webpush-status-badge" id="webPushStatusBadge">Chưa bật</span>
+          </div>
+          <p class="modal-desc">
+            Nhận thông báo đẩy <strong>thật của iOS</strong> trước mỗi việc trong lịch ngay trên màn hình khóa, kể cả khi đã đóng hẳn app (không cần cài thêm app ntfy). Yêu cầu iOS 16.4+ đã thêm vào Màn hình chính.
+          </p>
 
-        <div class="form-group">
-          <label class="field-label" for="ntfyTopicInput">Tên kênh ntfy riêng của bạn (nên đặt khó đoán để giữ riêng tư)</label>
-          <div class="topic-input-row">
-            <input
-              type="text"
-              id="ntfyTopicInput"
-              class="text-input mono-input"
-              placeholder="Ví dụ: nhip-ngay-tu-84x9k2"
-              autocomplete="off"
-              maxlength="64"
-            />
-            <button type="button" class="btn-subtle sm" id="ntfyGenerateTopicBtn" title="Tạo ngẫu nhiên tên kênh khó đoán">Tạo ngẫu nhiên</button>
-            <button type="button" class="btn-subtle sm" id="ntfyCopyTopicBtn" title="Sao chép tên kênh để dán vào app ntfy trên iPhone">Copy</button>
+          <div class="webpush-prereq-box" id="webPushPrereqBox" hidden></div>
+
+          <div class="webpush-controls-row">
+            <div class="form-group webpush-lead-group">
+              <label class="field-label" for="webPushLeadSelect">Nhắc trước giờ bắt đầu</label>
+              <select id="webPushLeadSelect" class="text-input">
+                <option value="0">Đúng giờ bắt đầu</option>
+                <option value="5" selected>Trước 5 phút (Khuyên dùng)</option>
+                <option value="10">Trước 10 phút</option>
+                <option value="15">Trước 15 phút</option>
+                <option value="30">Trước 30 phút</option>
+              </select>
+            </div>
+            <div class="webpush-btn-group">
+              <button type="button" class="btn-primary" id="webPushEnableBtn">Bật thông báo</button>
+              <button type="button" class="btn-subtle sm" id="webPushTestBtn" disabled>Gửi thử</button>
+              <button type="button" class="btn-danger-ghost sm" id="webPushDisableBtn" hidden>Tắt</button>
+            </div>
           </div>
         </div>
 
-        <div class="form-row-2">
+        <!-- ALTERNATIVE BLOCK: NTFY APP -->
+        <div class="ntfy-alt-section">
+          <h4 class="notify-section-heading notify-alt-heading">Cách khác: qua app ntfy</h4>
+
+          <div class="sync-guide-box notify-guide-box">
+            <strong>Cài đặt trên iPhone trong 1 phút (miễn phí, báo ngay cả khi khóa màn hình):</strong>
+            <ol>
+              <li>Vào <strong>App Store</strong> tải ứng dụng miễn phí <strong>ntfy</strong> → mở app và chọn <strong>Cho phép thông báo (Allow Notifications)</strong>.</li>
+              <li>Trong app <strong>ntfy</strong>, bấm dấu <strong>+</strong> (Subscribe) → dán <strong>Tên kênh riêng</strong> ở ô bên dưới → bấm <strong>Subscribe</strong>.</li>
+              <li>Bấm nút <strong>Gửi thử ngay về iPhone</strong> bên dưới để kiểm tra tiếng ting-ting!</li>
+            </ol>
+          </div>
+
           <div class="form-group">
-            <label class="field-label" for="ntfyLeadSelect">Nhắc trước giờ bắt đầu</label>
-            <select id="ntfyLeadSelect" class="text-input">
-              <option value="0">Đúng giờ bắt đầu</option>
-              <option value="5" selected>Trước 5 phút (Khuyên dùng)</option>
-              <option value="10">Trước 10 phút</option>
-              <option value="15">Trước 15 phút</option>
-              <option value="30">Trước 30 phút</option>
-            </select>
+            <label class="field-label" for="ntfyTopicInput">Tên kênh ntfy riêng của bạn (nên đặt khó đoán để giữ riêng tư)</label>
+            <div class="topic-input-row">
+              <input
+                type="text"
+                id="ntfyTopicInput"
+                class="text-input mono-input"
+                placeholder="Ví dụ: nhip-ngay-tu-84x9k2"
+                autocomplete="off"
+                maxlength="64"
+              />
+              <button type="button" class="btn-subtle sm" id="ntfyGenerateTopicBtn" title="Tạo ngẫu nhiên tên kênh khó đoán">Tạo ngẫu nhiên</button>
+              <button type="button" class="btn-subtle sm" id="ntfyCopyTopicBtn" title="Sao chép tên kênh để dán vào app ntfy trên iPhone">Copy</button>
+            </div>
           </div>
-          <div class="form-group">
-            <label class="field-label" for="ntfyRangeSelect">Chế độ hẹn thông báo</label>
-            <select id="ntfyRangeSelect" class="text-input">
-              <option value="auto" selected>Tự động mỗi ngày (đến ngày nào báo ngày đó — 365 ngày)</option>
-              <option value="1">Thủ công: Chỉ hôm nay</option>
-              <option value="2">Thủ công: Hôm nay & Ngày mai</option>
-              <option value="3">Thủ công: 3 ngày tới</option>
-            </select>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="field-label" for="ntfyLeadSelect">Nhắc trước giờ bắt đầu</label>
+              <select id="ntfyLeadSelect" class="text-input">
+                <option value="0">Đúng giờ bắt đầu</option>
+                <option value="5" selected>Trước 5 phút (Khuyên dùng)</option>
+                <option value="10">Trước 10 phút</option>
+                <option value="15">Trước 15 phút</option>
+                <option value="30">Trước 30 phút</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label" for="ntfyRangeSelect">Chế độ hẹn thông báo</label>
+              <select id="ntfyRangeSelect" class="text-input">
+                <option value="auto" selected>Tự động mỗi ngày (đến ngày nào báo ngày đó — 365 ngày)</option>
+                <option value="1">Thủ công: Chỉ hôm nay</option>
+                <option value="2">Thủ công: Hôm nay & Ngày mai</option>
+                <option value="3">Thủ công: 3 ngày tới</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="auto-daily-banner" id="ntfyAutoDailyBanner"></div>
+
+          <div class="notify-toggles-row">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="ntfyPomodoroCheck" checked />
+              <span>Báo về iPhone khi hết phiên Pomodoro</span>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="ntfyAutoEditCheck" checked />
+              <span>Tự hẹn ngay khi thêm / đổi giờ việc</span>
+            </label>
+          </div>
+
+          <div class="notify-preview-section">
+            <div class="notify-preview-header">
+              <span class="field-label" style="margin:0">Danh sách thông báo sắp gửi về iPhone</span>
+              <span class="badge-count" id="notifyQueueCount">0 việc</span>
+            </div>
+            <div class="notify-preview-list" id="notifyPreviewList"></div>
+          </div>
+
+          <div class="modal-footer notify-modal-footer">
+            <button type="button" class="btn-subtle sm" id="ntfyTestBtn">Gửi thử ngay về iPhone</button>
+            <div class="modal-footer-right">
+              <button type="button" class="btn-subtle sm" id="ntfySaveOnlyBtn">Lưu cài đặt</button>
+              <button type="button" class="btn-primary" id="ntfyScheduleAllBtn">Hẹn thông báo về iPhone</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: INSTALL PWA ON IPHONE / HOME SCREEN GUIDE -->
+  <div class="modal-overlay" id="installGuideModalOverlay" hidden aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="installGuideModalTitle">
+      <div class="modal-header">
+        <h3 id="installGuideModalTitle">📲 Cài ứng dụng Nhịp Ngày lên iPhone</h3>
+        <button class="icon-btn sm" id="closeInstallGuideModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Mở trang này bằng <strong>Safari</strong> trên iPhone (iOS 16.4+) và làm 3 bước ngắn để dùng toàn màn hình &amp; nhận thông báo đẩy thật:
+        </p>
+
+        <div class="ios-install-banner">
+          Bấm nút Chia sẻ <strong>⎋</strong> → <strong>Thêm vào MH chính</strong> → <strong>mở app từ icon</strong>
+        </div>
+
+        <!-- Pure CSS Visual Illustration -->
+        <div class="ios-guide-visual" aria-hidden="true">
+          <!-- Step 1: Safari Share Bar -->
+          <div class="ios-mock-card">
+            <span class="ios-step-num">1</span>
+            <div class="ios-safari-bar">
+              <span class="ios-url-pill">nhipngay.app</span>
+              <span class="ios-share-icon" title="Nút Chia sẻ">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v12"/>
+                  <path d="M8 7l4-4 4 4"/>
+                  <path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/>
+                </svg>
+              </span>
+            </div>
+            <span class="ios-mock-caption">Bấm nút <strong>Chia sẻ ⎋</strong> ở thanh dưới Safari</span>
+          </div>
+
+          <!-- Step 2: Add to Home Screen sheet row -->
+          <div class="ios-mock-card">
+            <span class="ios-step-num">2</span>
+            <div class="ios-sheet-row">
+              <span>Thêm vào MH chính</span>
+              <span class="ios-plus-box">+</span>
+            </div>
+            <span class="ios-mock-caption">Chọn <strong>Thêm vào MH chính</strong> rồi bấm <strong>Thêm</strong></span>
+          </div>
+
+          <!-- Step 3: Home Screen App Icon -->
+          <div class="ios-mock-card">
+            <span class="ios-step-num">3</span>
+            <div class="ios-home-icon-wrap">
+              <div class="ios-app-icon">
+                <span class="ios-clock-face"></span>
+              </div>
+              <span class="ios-app-label">Nhịp Ngày</span>
+            </div>
+            <span class="ios-mock-caption">Mở app từ <strong>icon trên MH chính</strong> → Bật thông báo</span>
           </div>
         </div>
 
-        <div class="auto-daily-banner" id="ntfyAutoDailyBanner"></div>
-
-        <div class="notify-toggles-row">
-          <label class="checkbox-inline">
-            <input type="checkbox" id="ntfyPomodoroCheck" checked />
-            <span>Báo về iPhone khi hết phiên Pomodoro</span>
-          </label>
-          <label class="checkbox-inline">
-            <input type="checkbox" id="ntfyAutoEditCheck" checked />
-            <span>Tự hẹn ngay khi thêm / đổi giờ việc</span>
-          </label>
-        </div>
-
-        <div class="notify-preview-section">
-          <div class="notify-preview-header">
-            <span class="field-label" style="margin:0">Danh sách thông báo sắp gửi về iPhone</span>
-            <span class="badge-count" id="notifyQueueCount">0 việc</span>
-          </div>
-          <div class="notify-preview-list" id="notifyPreviewList"></div>
-        </div>
-
-        <div class="modal-footer notify-modal-footer">
-          <button type="button" class="btn-subtle sm" id="ntfyTestBtn">Gửi thử ngay về iPhone</button>
+        <div class="modal-footer">
           <div class="modal-footer-right">
-            <button type="button" class="btn-subtle sm" id="ntfySaveOnlyBtn">Lưu cài đặt</button>
-            <button type="button" class="btn-primary" id="ntfyScheduleAllBtn">Hẹn thông báo về iPhone</button>
+            <button type="button" class="btn-primary" id="gotItInstallGuideBtn">Đã hiểu</button>
           </div>
         </div>
       </div>

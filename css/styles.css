@@ -510,6 +510,11 @@ button {
   color: #6ee7b7;
 }
 
+.sidebar-pill.install-pill {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .sync-status-btn {
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -2457,7 +2462,282 @@ button {
   color: #fcd34d;
 }
 
-/* iPhone ntfy Notification Modal */
+/* iPhone Native Web Push + ntfy Notification Modal */
+.webpush-section {
+  padding: 14px 15px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--accent-border);
+  background: linear-gradient(135deg, var(--accent-soft), rgba(217, 93, 57, 0.03));
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.webpush-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.notify-section-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.notify-alt-heading {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.webpush-status-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.webpush-status-badge.is-active {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: rgba(5, 150, 105, 0.35);
+}
+
+.webpush-prereq-box {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.webpush-controls-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.webpush-lead-group {
+  flex: 1 1 210px;
+  min-width: 180px;
+}
+
+.webpush-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ntfy-alt-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* iOS Safari Add-to-Home-Screen CSS Visual Guide */
+.ios-install-banner {
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.ios-guide-visual {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.ios-mock-card {
+  position: relative;
+  padding: 14px 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: center;
+}
+
+.ios-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.ios-safari-bar {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  box-shadow: var(--shadow-xs);
+}
+
+.ios-url-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg-surface-2);
+  padding: 3px 7px;
+  border-radius: 6px;
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-share-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  border: 1.5px solid rgba(37, 99, 235, 0.38);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .ios-share-icon {
+  color: #60a5fa;
+  background: rgba(96, 165, 250, 0.16);
+  border-color: rgba(96, 165, 250, 0.4);
+}
+
+.ios-sheet-row {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.ios-plus-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ios-home-icon-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ios-app-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: #d95d39;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 10px rgba(217, 93, 57, 0.32);
+}
+
+.ios-clock-face {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+}
+
+.ios-clock-face::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 2.6px;
+  height: 8px;
+  background: #ffffff;
+  border-radius: 2px;
+  transform: translateX(-50%);
+}
+
+.ios-clock-face::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 2.6px;
+  background: #ffffff;
+  border-radius: 2px;
+  transform-origin: left center;
+  transform: translateY(-50%) rotate(32deg);
+}
+
+.ios-app-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ios-mock-caption {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+  .ios-guide-visual {
+    grid-template-columns: 1fr;
+  }
+}
+
 .notify-guide-box {
   background: rgba(5, 150, 105, 0.07);
   border-color: rgba(5, 150, 105, 0.32);

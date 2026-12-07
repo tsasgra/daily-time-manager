@@ -167,6 +167,22 @@
     };
   }
 
+  function createDefaultWebPushSettings() {
+    return {
+      enabled: false,
+      leadMinutes: 5
+    };
+  }
+
+  function sanitizeWebPushSettings(raw) {
+    const def = createDefaultWebPushSettings();
+    if (!raw || typeof raw !== 'object') return def;
+    return {
+      enabled: Boolean(raw.enabled),
+      leadMinutes: [0, 5, 10, 15, 30].includes(Number(raw.leadMinutes)) ? Number(raw.leadMinutes) : def.leadMinutes
+    };
+  }
+
   function createDefaultDayMeta() {
     return {
       intention: '',
@@ -429,7 +445,8 @@
         sleepTargetHours: 8,
         defaultBedtime: '23:00',
         timelineHourHeight: 288,
-        ntfy: createDefaultNtfySettings()
+        ntfy: createDefaultNtfySettings(),
+        webPush: createDefaultWebPushSettings()
       }
     };
   }
@@ -503,7 +520,8 @@
         timelineHourHeight: [120, 192, 288, 360].includes(Number(obj.settings?.timelineHourHeight))
           ? Number(obj.settings.timelineHourHeight)
           : 288,
-        ntfy: sanitizeNtfySettings(obj.settings?.ntfy)
+        ntfy: sanitizeNtfySettings(obj.settings?.ntfy),
+        webPush: sanitizeWebPushSettings(obj.settings?.webPush)
       }
     };
   }
@@ -787,6 +805,83 @@
     return { ok: sent > 0, sent, failed, results };
   }
 
+  // =========================================================================
+  // NATIVE WEB PUSH CLIENT (/api/push-subscribe & /api/push-schedule)
+  // =========================================================================
+  async function fetchVapidPublicKey() {
+    if (!canUseCloudApi()) {
+      throw new Error('Web Push chỉ hoạt động khi chạy qua HTTPS (hoặc localhost).');
+    }
+    const res = await fetch('/api/push-subscribe?action=key', {
+      method: 'GET',
+      cache: 'no-store'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.publicKey) {
+      throw new Error(data.error || 'Máy chủ chưa cấu hình VAPID_PUBLIC_KEY trên Vercel.');
+    }
+    return String(data.publicKey).trim();
+  }
+
+  async function saveWebPushSubscription(syncKey, subscription) {
+    const res = await fetch('/api/push-subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ syncKey: String(syncKey || '').trim(), subscription })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi đăng ký thông báo đẩy (${res.status})`);
+    }
+    return data;
+  }
+
+  async function deleteWebPushSubscription(syncKey, endpoint) {
+    const res = await fetch('/api/push-subscribe', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ syncKey: String(syncKey || '').trim(), endpoint })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi hủy đăng ký thông báo (${res.status})`);
+    }
+    return data;
+  }
+
+  async function sendWebPushTest(syncKey) {
+    const res = await fetch('/api/push-subscribe?action=test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'test', syncKey: String(syncKey || '').trim() })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi gửi thông báo thử (${res.status})`);
+    }
+    return data;
+  }
+
+  async function scheduleWebPushTasks(syncKey, tasks, leadMinutes) {
+    if (!canUseCloudApi()) return { ok: false, skipped: true };
+    const cleanTasks = Array.isArray(tasks) ? tasks.slice(0, 35) : [];
+    if (cleanTasks.length === 0) return { ok: true, scheduled: 0 };
+    const res = await fetch('/api/push-schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        syncKey: String(syncKey || '').trim(),
+        leadMinutes,
+        tasks: cleanTasks
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi hẹn giờ Web Push (${res.status})`);
+    }
+    return data;
+  }
+
   global.NhipNgayStorage = {
     CATEGORIES,
     CATEGORY_MAP,
@@ -804,6 +899,11 @@
     checkCloudStatus,
     pushToCloud,
     pullFromCloud,
-    sendNtfyNotifications
+    sendNtfyNotifications,
+    fetchVapidPublicKey,
+    saveWebPushSubscription,
+    deleteWebPushSubscription,
+    sendWebPushTest,
+    scheduleWebPushTasks
   };
 })(window);

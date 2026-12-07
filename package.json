@@ -7,6 +7,8 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "@vercel/schedules": "^0.0.3"
+    "@upstash/qstash": "^2.13.0",
+    "@vercel/schedules": "^0.0.3",
+    "web-push": "^4.0.0"
   }
 }

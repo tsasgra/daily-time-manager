@@ -43,3 +43,44 @@ git push -u origin main
 2. Chọn **Connect Project** để Vercel tự động gắn biến môi trường (`KV_REST_API_URL` / `UPSTASH_REDIS_REST_URL` và token).
 3. Vào tab **Deployments** → **Redeploy**.
 4. Mở trang web đã deploy → bấm vào trạng thái **Lưu 365 ngày** ở góc dưới bên trái → nhập **Mã đồng bộ cá nhân** (tối thiểu 6 ký tự) dùng chung trên mọi thiết bị.
+
+---
+
+## Cài app lên iPhone (PWA) & Thông báo đẩy thật (Web Push + QStash)
+
+Từ **iOS 16.4 trở lên**, Nhịp Ngày có thể cài thẳng ra Màn hình chính như một ứng dụng độc lập (toàn màn hình, không thanh địa chỉ) và gửi **thông báo đẩy thật của iOS** ngay trên màn hình khóa trước mỗi việc trong lịch mà không cần cài thêm app ntfy.
+
+### 1. Các biến môi trường cần thêm trên Vercel
+
+Vào dự án trên Vercel → **Settings → Environment Variables**, đảm bảo có đủ các nhóm biến sau (chọn áp dụng cho cả *Production*, *Preview*, *Development*):
+
+#### A. Upstash Redis (đã tự gắn nếu làm Bước 3)
+- `KV_REST_API_URL` (hoặc `UPSTASH_REDIS_REST_URL`)
+- `KV_REST_API_TOKEN` (hoặc `UPSTASH_REDIS_REST_TOKEN`)
+
+#### B. Khóa VAPID cho Web Push
+Chạy lệnh sau trên máy tính để tạo cặp khóa VAPID miễn phí:
+```bash
+npx web-push generate-vapid-keys
+```
+Lệnh sẽ in ra **Public Key** và **Private Key**. Thêm 3 biến sau lên Vercel:
+- `VAPID_PUBLIC_KEY` — chuỗi Public Key vừa tạo.
+- `VAPID_PRIVATE_KEY` — chuỗi Private Key vừa tạo (giữ bí mật).
+- `VAPID_SUBJECT` — địa chỉ liên hệ dạng `mailto:email-cua-ban@gmail.com`.
+
+#### C. Upstash QStash (hẹn giờ bắn thông báo chính xác từng phút)
+1. Trong Vercel → tab **Storage** (hoặc truy cập trực tiếp [console.upstash.com/qstash](https://console.upstash.com/qstash) cùng tài khoản Upstash đang dùng cho Redis).
+2. Mở tab **QStash** → copy 3 thông số trong mục **REST API / Signing Keys** và thêm vào Vercel Environment Variables (hoặc dùng nút Connect Project trên Vercel Marketplace để gắn tự động):
+   - `QSTASH_TOKEN`
+   - `QSTASH_CURRENT_SIGNING_KEY`
+   - `QSTASH_NEXT_SIGNING_KEY`
+3. Sau khi lưu đủ biến môi trường, vào tab **Deployments → Redeploy** để áp dụng.
+
+### 2. Cách cài app và bật thông báo trên iPhone
+
+1. Mở trang web Nhịp Ngày bằng trình duyệt **Safari** trên iPhone (iOS 16.4+).
+2. Bấm nút **Chia sẻ ⎋** ở thanh công cụ dưới cùng của Safari → chọn **Thêm vào MH chính (Add to Home Screen)** → bấm **Thêm**.
+3. Quay ra màn hình chính iPhone, **mở Nhịp Ngày từ icon màu cam** vừa thêm.
+4. Vào mục **Lưu 365 ngày** ở thanh bên → đặt **Mã đồng bộ cá nhân** (tối thiểu 6 ký tự) và bấm **Lưu mã & Kiểm tra** (hoặc **Đẩy 365 ngày lên Cloud**).
+5. Mở mục **Thông báo về iPhone** → tại khối **Thông báo trực tiếp trên iPhone (khuyên dùng)** trên cùng, chọn thời gian nhắc trước (mặc định 5 phút) → bấm **Bật thông báo** → chọn **Cho phép (Allow)** khi iOS hỏi quyền.
+6. Bấm **Gửi thử** rồi khóa màn hình để kiểm tra thông báo hiện ngay trên màn hình khóa iPhone.
