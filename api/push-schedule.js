@@ -44,12 +44,21 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ.' });
   }
 
-  const syncKey = lib.validateSyncKey(body.syncKey || req.headers['x-sync-key']);
-  if (!syncKey) {
-    return res.status(400).json({
-      ok: false,
-      error: 'Mã đồng bộ cá nhân (syncKey) phải từ 6 đến 128 ký tự.'
-    });
+  const authLib = await import('./_lib/auth.mjs');
+  const session = authLib.getAuthenticatedSession(req);
+
+  let redisKey = '';
+  if (session && session.wk) {
+    redisKey = session.wk;
+  } else {
+    const syncKey = lib.validateSyncKey(body.syncKey || req.headers['x-sync-key']);
+    if (!syncKey) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Vui lòng đăng nhập tài khoản hoặc nhập Mã đồng bộ cá nhân (6–128 ký tự).'
+      });
+    }
+    redisKey = lib.buildRedisKey(syncKey);
   }
 
   const tasks = Array.isArray(body.tasks) ? body.tasks : null;
@@ -65,8 +74,6 @@ module.exports = async function handler(req, res) {
       error: `Tối đa ${lib.MAX_PUSH_BATCH_SIZE} công việc mỗi lần hẹn thông báo.`
     });
   }
-
-  const redisKey = lib.buildRedisKey(syncKey);
 
   try {
     let leadMinutes = Number(body.leadMinutes);

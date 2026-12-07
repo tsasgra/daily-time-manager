@@ -42,6 +42,29 @@
         </button>
       </div>
 
+      <!-- Account Bar (Top of Sidebar) -->
+      <div class="sidebar-account-bar" id="sidebarAccountBar">
+        <button type="button" class="sidebar-login-btn" id="sidebarLoginBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>Đăng nhập</span>
+          <span class="sidebar-pill">Tài khoản</span>
+        </button>
+        <div class="sidebar-user-card" id="sidebarUserCard" hidden>
+          <button type="button" class="sidebar-user-trigger" id="sidebarUserMenuBtn" aria-expanded="false" aria-haspopup="menu">
+            <span class="user-avatar-badge" id="sidebarUserAvatar">U</span>
+            <span class="sidebar-user-meta">
+              <strong class="sidebar-user-name" id="sidebarUserName">Tài khoản</strong>
+              <span class="sidebar-user-sub" id="sidebarUserSub">@user</span>
+            </span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="sidebar-user-menu" id="sidebarUserMenu" role="menu" hidden>
+            <button type="button" class="user-menu-item" id="userMenuChangePassBtn" role="menuitem">Đổi mật khẩu</button>
+            <button type="button" class="user-menu-item danger" id="userMenuLogoutBtn" role="menuitem">Đăng xuất</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Mini Calendar -->
       <section class="sidebar-card mini-calendar" aria-label="Lịch tháng">
         <div class="mini-cal-header">
@@ -726,31 +749,60 @@
       <div class="modal-body">
         <div class="sync-status-card" id="syncStatusSummary"></div>
 
-        <div class="sync-section">
-          <h4 class="sync-section-title">Đồng bộ nhiều thiết bị qua Vercel API (<code>/api/sync</code>)</h4>
-          <p class="modal-desc">
-            Nhập một <strong>Mã đồng bộ cá nhân</strong> bí mật (tối thiểu 6 ký tự) dùng chung giữa máy tính và điện thoại.
-            Dữ liệu toàn bộ 365 ngày của bạn sẽ tự động đồng bộ an toàn lên Upstash Redis trên Vercel.
-          </p>
-          <div class="form-row-2">
-            <div class="form-group">
-              <label class="field-label" for="syncKeyInput">Mã đồng bộ cá nhân (Sync Key)</label>
-              <input type="password" id="syncKeyInput" class="text-input" placeholder="Ví dụ: nhipngay-2026-cuatoi" autocomplete="off" />
+        <!-- Account Sync Banner (Primary) -->
+        <div class="sync-section sync-account-box" id="syncAccountSection">
+          <div class="sync-account-logged-in" id="syncAccountLoggedIn" hidden>
+            <div class="sync-account-info">
+              <span class="sync-dot synced"></span>
+              <span>Đang đồng bộ bằng tài khoản <strong id="syncAccountNameLabel"></strong></span>
             </div>
-            <div class="form-group">
-              <label class="field-label">Tự động đồng bộ</label>
-              <label class="checkbox-inline mit-check">
-                <input type="checkbox" id="autoSyncCheck" checked />
-                <span>Tự đẩy lên Cloud khi chỉnh sửa</span>
-              </label>
+            <div class="sync-action-row">
+              <button type="button" class="btn-primary sm" id="accountCloudPushBtn">Đẩy 365 ngày lên Cloud</button>
+              <button type="button" class="btn-subtle sm" id="accountCloudPullBtn">Tải từ Cloud về máy</button>
+              <button type="button" class="btn-subtle sm" id="syncChangePassBtn">Đổi mật khẩu</button>
+              <button type="button" class="btn-danger-ghost sm" id="syncLogoutBtn">Đăng xuất</button>
             </div>
           </div>
-          <div class="sync-action-row">
-            <button type="button" class="btn-primary sm" id="saveSyncKeyBtn">Lưu mã & Kiểm tra</button>
-            <button type="button" class="btn-subtle sm" id="cloudPushBtn">Đẩy 365 ngày lên Cloud</button>
-            <button type="button" class="btn-subtle sm" id="cloudPullBtn">Tải từ Cloud về máy</button>
+          <div class="sync-account-logged-out" id="syncAccountLoggedOut">
+            <h4 class="sync-section-title">Đồng bộ bằng tài khoản (Khuyên dùng)</h4>
+            <p class="modal-desc">
+              Đăng ký hoặc đăng nhập 1 lần để tự động lưu lịch 365 ngày lên Cloud và tải về ngay khi đổi máy hoặc cài app trên iPhone.
+            </p>
+            <div class="sync-action-row">
+              <button type="button" class="btn-primary sm" id="syncOpenLoginBtn">Đăng nhập</button>
+              <button type="button" class="btn-subtle sm" id="syncOpenRegisterBtn">Đăng ký tài khoản</button>
+            </div>
           </div>
         </div>
+
+        <!-- Legacy Sync Key Section (Collapsed when logged out, hidden when logged in) -->
+        <details class="sync-section legacy-sync-details" id="syncLegacyDetails">
+          <summary class="legacy-sync-summary">Nâng cao: đồng bộ bằng mã (cách cũ)</summary>
+          <div class="legacy-sync-body">
+            <p class="modal-desc">
+              Nhập một <strong>Mã đồng bộ cá nhân</strong> bí mật (tối thiểu 6 ký tự) dùng chung giữa máy tính và điện thoại.
+              Dữ liệu toàn bộ 365 ngày của bạn sẽ tự động đồng bộ an toàn lên Upstash Redis trên Vercel.
+            </p>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="field-label" for="syncKeyInput">Mã đồng bộ cá nhân (Sync Key)</label>
+                <input type="password" id="syncKeyInput" class="text-input" placeholder="Ví dụ: nhipngay-2026-cuatoi" autocomplete="off" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">Tự động đồng bộ</label>
+                <label class="checkbox-inline mit-check">
+                  <input type="checkbox" id="autoSyncCheck" checked />
+                  <span>Tự đẩy lên Cloud khi chỉnh sửa</span>
+                </label>
+              </div>
+            </div>
+            <div class="sync-action-row">
+              <button type="button" class="btn-primary sm" id="saveSyncKeyBtn">Lưu mã & Kiểm tra</button>
+              <button type="button" class="btn-subtle sm" id="cloudPushBtn">Đẩy 365 ngày lên Cloud</button>
+              <button type="button" class="btn-subtle sm" id="cloudPullBtn">Tải từ Cloud về máy</button>
+            </div>
+          </div>
+        </details>
 
         <div class="sync-guide-box" id="vercelSetupGuide">
           <strong>Hướng dẫn bật Cloud Sync miễn phí trên Vercel (chỉ 2 phút):</strong>
@@ -1025,8 +1077,12 @@
               </div>
               <span class="ios-app-label">Nhịp Ngày</span>
             </div>
-            <span class="ios-mock-caption">Mở app từ <strong>icon trên MH chính</strong> → Bật thông báo</span>
+            <span class="ios-mock-caption">Mở app từ <strong>icon trên MH chính</strong> rồi <strong>đăng nhập lại trong app</strong></span>
           </div>
+        </div>
+
+        <div class="ios-login-note">
+          🔑 <strong>Lưu ý:</strong> Mở app từ icon rồi <strong>đăng nhập lại trong app</strong> (app trên màn hình chính không dùng chung đăng nhập với Safari).
         </div>
 
         <div class="modal-footer">
@@ -1034,6 +1090,185 @@
             <button type="button" class="btn-primary" id="gotItInstallGuideBtn">Đã hiểu</button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ACCOUNT (LOGIN / REGISTER / CHANGE PASSWORD) -->
+  <div class="modal-overlay" id="authModalOverlay" hidden aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="modal-header">
+        <h3 id="authModalTitle">Tài khoản Nhịp Ngày</h3>
+        <button class="icon-btn sm" id="closeAuthModalBtn" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <!-- Guest View: Login & Register Tabs -->
+        <div id="authGuestView">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" id="authTabLoginBtn" data-auth-tab="login" role="tab" aria-selected="true">Đăng nhập</button>
+            <button type="button" class="auth-tab" id="authTabRegisterBtn" data-auth-tab="register" role="tab" aria-selected="false">Đăng ký</button>
+          </div>
+
+          <!-- Login Form -->
+          <form id="authLoginForm" class="auth-form">
+            <div class="form-group">
+              <label class="field-label" for="authLoginUsername">Tên đăng nhập hoặc email</label>
+              <input
+                type="text"
+                id="authLoginUsername"
+                name="username"
+                class="text-input"
+                placeholder="Ví dụ: minhtuan hoặc email@gmail.com"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                required
+                minlength="3"
+                maxlength="64"
+              />
+            </div>
+            <div class="form-group">
+              <label class="field-label" for="authLoginPassword">Mật khẩu</label>
+              <input
+                type="password"
+                id="authLoginPassword"
+                name="password"
+                class="text-input"
+                placeholder="Nhập mật khẩu"
+                autocomplete="current-password"
+                required
+                minlength="6"
+                maxlength="128"
+              />
+            </div>
+            <div class="auth-form-error" id="authLoginError" hidden role="alert"></div>
+            <button type="submit" class="btn-primary auth-submit-btn" id="authLoginSubmitBtn">Đăng nhập</button>
+          </form>
+
+          <!-- Register Form -->
+          <form id="authRegisterForm" class="auth-form" hidden>
+            <div class="form-group">
+              <label class="field-label" for="authRegDisplayName">Tên hiển thị (tuỳ chọn)</label>
+              <input
+                type="text"
+                id="authRegDisplayName"
+                name="name"
+                class="text-input"
+                placeholder="Ví dụ: Minh Tuấn"
+                autocomplete="name"
+                maxlength="48"
+              />
+            </div>
+            <div class="form-group">
+              <label class="field-label" for="authRegUsername">Tên đăng nhập hoặc email *</label>
+              <input
+                type="text"
+                id="authRegUsername"
+                name="username"
+                class="text-input"
+                placeholder="3–64 ký tự (chữ, số, ., _, -, @)"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                required
+                minlength="3"
+                maxlength="64"
+              />
+            </div>
+            <div class="form-group">
+              <label class="field-label" for="authRegPassword">Mật khẩu *</label>
+              <input
+                type="password"
+                id="authRegPassword"
+                name="password"
+                class="text-input"
+                placeholder="Tối thiểu 6 ký tự"
+                autocomplete="new-password"
+                required
+                minlength="6"
+                maxlength="128"
+              />
+            </div>
+            <div class="form-group">
+              <label class="field-label" for="authRegPasswordConfirm">Nhập lại mật khẩu *</label>
+              <input
+                type="password"
+                id="authRegPasswordConfirm"
+                name="confirm-password"
+                class="text-input"
+                placeholder="Nhập lại mật khẩu giống ở trên"
+                autocomplete="new-password"
+                required
+                minlength="6"
+                maxlength="128"
+              />
+            </div>
+            <div class="auth-form-error" id="authRegisterError" hidden role="alert"></div>
+            <button type="submit" class="btn-primary auth-submit-btn" id="authRegisterSubmitBtn">Tạo tài khoản</button>
+          </form>
+
+          <p class="auth-password-note">
+            Chưa có chức năng lấy lại mật khẩu qua email — hãy lưu mật khẩu vào trình quản lý mật khẩu.
+          </p>
+        </div>
+
+        <!-- Change Password View (when logged in) -->
+        <form id="authChangePassForm" class="auth-form" hidden>
+          <p class="modal-desc">
+            Đổi mật khẩu cho tài khoản <strong id="authChangePassUserLabel"></strong>.
+          </p>
+          <div class="form-group">
+            <label class="field-label" for="authCurrentPassword">Mật khẩu hiện tại</label>
+            <input
+              type="password"
+              id="authCurrentPassword"
+              name="current-password"
+              class="text-input"
+              placeholder="Nhập mật khẩu hiện tại"
+              autocomplete="current-password"
+              required
+              minlength="6"
+              maxlength="128"
+            />
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="authNewPassword">Mật khẩu mới</label>
+            <input
+              type="password"
+              id="authNewPassword"
+              name="new-password"
+              class="text-input"
+              placeholder="Tối thiểu 6 ký tự"
+              autocomplete="new-password"
+              required
+              minlength="6"
+              maxlength="128"
+            />
+          </div>
+          <div class="form-group">
+            <label class="field-label" for="authNewPasswordConfirm">Nhập lại mật khẩu mới</label>
+            <input
+              type="password"
+              id="authNewPasswordConfirm"
+              name="confirm-new-password"
+              class="text-input"
+              placeholder="Nhập lại mật khẩu mới"
+              autocomplete="new-password"
+              required
+              minlength="6"
+              maxlength="128"
+            />
+          </div>
+          <div class="auth-form-error" id="authChangePassError" hidden role="alert"></div>
+          <div class="modal-footer">
+            <div class="modal-footer-right">
+              <button type="button" class="btn-subtle" id="cancelChangePassBtn">Hủy</button>
+              <button type="submit" class="btn-primary" id="authChangePassSubmitBtn">Lưu mật khẩu mới</button>
+            </div>
+          </div>
+        </form>
       </div>
     </div>
   </div>

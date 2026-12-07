@@ -38,6 +38,7 @@
   };
   let cloudSyncTimer = null;
   let startupCloudPullOk = false;
+  let authUser = null;
 
   // Timeline spacing / zoom presets (all divisible by 12 five-minute slots per hour)
   const TIMELINE_ZOOM_LEVELS = [
@@ -73,6 +74,16 @@
     sidebarBackdrop: $('sidebarBackdrop'),
     openSidebarBtn: $('openSidebarBtn'),
     closeSidebarBtn: $('closeSidebarBtn'),
+
+    sidebarLoginBtn: $('sidebarLoginBtn'),
+    sidebarUserCard: $('sidebarUserCard'),
+    sidebarUserMenuBtn: $('sidebarUserMenuBtn'),
+    sidebarUserAvatar: $('sidebarUserAvatar'),
+    sidebarUserName: $('sidebarUserName'),
+    sidebarUserSub: $('sidebarUserSub'),
+    sidebarUserMenu: $('sidebarUserMenu'),
+    userMenuChangePassBtn: $('userMenuChangePassBtn'),
+    userMenuLogoutBtn: $('userMenuLogoutBtn'),
 
     miniCalMonthLabel: $('miniCalMonthLabel'),
     miniCalGrid: $('miniCalGrid'),
@@ -234,12 +245,50 @@
     syncModalOverlay: $('syncModalOverlay'),
     closeSyncModalBtn: $('closeSyncModalBtn'),
     syncStatusSummary: $('syncStatusSummary'),
+    syncAccountLoggedIn: $('syncAccountLoggedIn'),
+    syncAccountNameLabel: $('syncAccountNameLabel'),
+    accountCloudPushBtn: $('accountCloudPushBtn'),
+    accountCloudPullBtn: $('accountCloudPullBtn'),
+    syncChangePassBtn: $('syncChangePassBtn'),
+    syncLogoutBtn: $('syncLogoutBtn'),
+    syncAccountLoggedOut: $('syncAccountLoggedOut'),
+    syncOpenLoginBtn: $('syncOpenLoginBtn'),
+    syncOpenRegisterBtn: $('syncOpenRegisterBtn'),
+    syncLegacyDetails: $('syncLegacyDetails'),
     syncKeyInput: $('syncKeyInput'),
     autoSyncCheck: $('autoSyncCheck'),
     saveSyncKeyBtn: $('saveSyncKeyBtn'),
     cloudPushBtn: $('cloudPushBtn'),
     cloudPullBtn: $('cloudPullBtn'),
     vercelSetupGuide: $('vercelSetupGuide'),
+
+    // Account Auth Modal
+    authModalOverlay: $('authModalOverlay'),
+    authModalTitle: $('authModalTitle'),
+    closeAuthModalBtn: $('closeAuthModalBtn'),
+    authGuestView: $('authGuestView'),
+    authTabLoginBtn: $('authTabLoginBtn'),
+    authTabRegisterBtn: $('authTabRegisterBtn'),
+    authLoginForm: $('authLoginForm'),
+    authLoginUsername: $('authLoginUsername'),
+    authLoginPassword: $('authLoginPassword'),
+    authLoginError: $('authLoginError'),
+    authLoginSubmitBtn: $('authLoginSubmitBtn'),
+    authRegisterForm: $('authRegisterForm'),
+    authRegDisplayName: $('authRegDisplayName'),
+    authRegUsername: $('authRegUsername'),
+    authRegPassword: $('authRegPassword'),
+    authRegPasswordConfirm: $('authRegPasswordConfirm'),
+    authRegisterError: $('authRegisterError'),
+    authRegisterSubmitBtn: $('authRegisterSubmitBtn'),
+    authChangePassForm: $('authChangePassForm'),
+    authChangePassUserLabel: $('authChangePassUserLabel'),
+    authCurrentPassword: $('authCurrentPassword'),
+    authNewPassword: $('authNewPassword'),
+    authNewPasswordConfirm: $('authNewPasswordConfirm'),
+    authChangePassError: $('authChangePassError'),
+    cancelChangePassBtn: $('cancelChangePassBtn'),
+    authChangePassSubmitBtn: $('authChangePassSubmitBtn'),
 
     // iPhone Notification Modal (Web Push + ntfy)
     notifyModalOverlay: $('notifyModalOverlay'),
@@ -299,11 +348,30 @@
   // =========================================================================
   // PERSISTENCE, UNDO & CLOUD SYNC SCHEDULING
   // =========================================================================
+  function getActiveSyncKey() {
+    if (authUser) return '';
+    return (state && state.settings && typeof state.settings.syncKey === 'string')
+      ? state.settings.syncKey.trim()
+      : '';
+  }
+
+  function hasCloudIdentity() {
+    if (authUser) return true;
+    const k = (state && state.settings && typeof state.settings.syncKey === 'string')
+      ? state.settings.syncKey.trim()
+      : '';
+    return k.length >= 6;
+  }
+
+  function isAutoSyncEffective() {
+    return Boolean(authUser || (state && state.settings && state.settings.autoSync));
+  }
+
   function persist(skipAutoCloud) {
     if (!state) return;
     S.saveStateAsync(state);
     updateYearProgressPill();
-    if (!skipAutoCloud && cloudStatus.cloudConfigured && state.settings.syncKey && state.settings.autoSync) {
+    if (!skipAutoCloud && cloudStatus.cloudConfigured && hasCloudIdentity() && isAutoSyncEffective()) {
       scheduleCloudPush();
     }
   }
@@ -355,12 +423,14 @@
 
   function scheduleCloudPush() {
     if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    if (!hasCloudIdentity() || !isAutoSyncEffective()) return;
     cloudStatus.state = 'syncing';
     renderSyncBadge();
     cloudSyncTimer = setTimeout(async () => {
       cloudSyncTimer = null;
+      if (!hasCloudIdentity() || !isAutoSyncEffective()) return;
       try {
-        await S.pushToCloud(state, state.settings.syncKey);
+        await S.pushToCloud(state, getActiveSyncKey(), Boolean(authUser));
         cloudStatus.state = 'synced';
         cloudStatus.lastSyncedAt = Date.now();
       } catch (_) {
@@ -374,10 +444,9 @@
   async function flushCloudPushNow() {
     if (
       !state ||
-      !state.settings.autoSync ||
+      !isAutoSyncEffective() ||
       !startupCloudPullOk ||
-      !state.settings.syncKey ||
-      state.settings.syncKey.trim().length < 6
+      !hasCloudIdentity()
     ) {
       return false;
     }
@@ -391,7 +460,7 @@
     cloudStatus.state = 'syncing';
     renderSyncBadge();
     try {
-      await S.pushToCloud(state, state.settings.syncKey);
+      await S.pushToCloud(state, getActiveSyncKey(), Boolean(authUser));
       cloudStatus.state = 'synced';
       cloudStatus.lastSyncedAt = Date.now();
       cloudStatus.available = true;
@@ -408,7 +477,7 @@
   function renderSyncBadge() {
     if (!state) return;
     els.sidebarSyncDot.className = 'sync-dot';
-    if (cloudStatus.cloudConfigured && state.settings.syncKey) {
+    if (cloudStatus.cloudConfigured && hasCloudIdentity()) {
       if (cloudStatus.state === 'syncing') {
         els.sidebarSyncDot.classList.add('syncing');
         els.sidebarSyncLabel.textContent = 'Đang đồng bộ Cloud...';
@@ -417,7 +486,7 @@
         els.sidebarSyncLabel.textContent = 'Lỗi đồng bộ Cloud';
       } else {
         els.sidebarSyncDot.classList.add('synced');
-        els.sidebarSyncLabel.textContent = 'Cloud Vercel đã bật';
+        els.sidebarSyncLabel.textContent = authUser ? 'Đã đồng bộ tài khoản' : 'Cloud Vercel đã bật';
       }
     } else {
       const modeLabel = S.getStorageEngineMode() === 'indexeddb' ? 'IndexedDB' : 'Local';
@@ -2378,7 +2447,7 @@
     }
     const now = Date.now();
     const activeScheduled = Object.values(cfg.scheduledKeys || {}).filter(ts => Number(ts) > now).length;
-    if (cfg.rangeMode === 'auto' && cloudStatus.cloudConfigured && state.settings.syncKey) {
+    if (cfg.rangeMode === 'auto' && cloudStatus.cloudConfigured && hasCloudIdentity()) {
       els.sidebarNotifyPill.textContent = 'Tự động 365';
     } else {
       els.sidebarNotifyPill.textContent = activeScheduled > 0 ? `Đã hẹn ${activeScheduled}` : 'Tự động';
@@ -2521,7 +2590,7 @@
     const wp = getWebPushSettings();
     els.webPushLeadSelect.value = String(wp.leadMinutes != null ? wp.leadMinutes : 5);
 
-    const hasSyncKey = Boolean(state.settings.syncKey && state.settings.syncKey.trim().length >= 6);
+    const hasIdentity = hasCloudIdentity();
     const needsIosInstall = isIosDevice() && !isStandaloneMode();
     const localSub = await getLocalPushSubscription();
 
@@ -2536,17 +2605,17 @@
       els.webPushStatusBadge.classList.remove('is-active');
     }
 
-    if (!hasSyncKey) {
+    if (!hasIdentity) {
       els.webPushPrereqBox.hidden = false;
       els.webPushPrereqBox.innerHTML = `
-        <span>⚠️ Cần bật <strong>Đồng bộ Cloud</strong> (đặt Mã đồng bộ cá nhân) trước để máy chủ đọc lịch gửi thông báo đúng giờ.</span>
-        <button type="button" class="btn-subtle sm" id="webPushOpenSyncBtn">Đặt Mã đồng bộ</button>
+        <span>⚠️ Cần <strong>Đăng nhập tài khoản</strong> (hoặc bật Đồng bộ Cloud) trước để máy chủ đọc lịch gửi thông báo đúng giờ.</span>
+        <button type="button" class="btn-subtle sm" id="webPushOpenSyncBtn">Đăng nhập</button>
       `;
       const btn = $('webPushOpenSyncBtn');
       if (btn) {
         btn.addEventListener('click', () => {
           closeNotifyModal();
-          openSyncModal();
+          openAuthModal('login');
         });
       }
     } else if (needsIosInstall) {
@@ -2562,7 +2631,7 @@
           openInstallGuideModal();
         });
       }
-    } else if (wp.enabled && !state.settings.autoSync) {
+    } else if (wp.enabled && !isAutoSyncEffective()) {
       els.webPushPrereqBox.hidden = false;
       els.webPushPrereqBox.innerHTML = `
         <span>⚠️ Tự động đồng bộ đang tắt — thông báo có thể theo lịch cũ.</span>
@@ -2588,20 +2657,19 @@
       els.webPushEnableBtn.textContent = 'Bật thông báo';
     }
 
-    els.webPushTestBtn.disabled = !hasSyncKey || (!wp.enabled && !localSub);
+    els.webPushTestBtn.disabled = !hasIdentity || (!wp.enabled && !localSub);
     els.webPushDisableBtn.hidden = !wp.enabled && !localSub;
   }
 
   async function handleEnableWebPushClick() {
-    const syncKey = (state.settings.syncKey || '').trim();
-    if (syncKey.length < 6) {
-      showToast('Cần bật đồng bộ Cloud (đặt Mã đồng bộ cá nhân) trước để máy chủ đọc lịch gửi thông báo.');
+    if (!hasCloudIdentity()) {
+      showToast('Cần đăng nhập tài khoản (hoặc bật đồng bộ Cloud) trước để máy chủ đọc lịch gửi thông báo.');
       closeNotifyModal();
-      openSyncModal();
+      openAuthModal('login');
       return;
     }
 
-    if (!state.settings.autoSync) {
+    if (!isAutoSyncEffective()) {
       showToast('Cần bật Tự động đồng bộ Cloud trước để máy chủ luôn có lịch mới nhất');
       closeNotifyModal();
       openSyncModal();
@@ -2677,7 +2745,7 @@
       persist(true);
       await flushCloudPushNow();
       await S.saveWebPushSubscription(
-        syncKey,
+        getActiveSyncKey(),
         typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription
       );
 
@@ -2695,9 +2763,8 @@
   }
 
   async function handleWebPushTestClick() {
-    const syncKey = (state.settings.syncKey || '').trim();
-    if (syncKey.length < 6) {
-      showToast('Vui lòng đặt Mã đồng bộ Cloud trước.');
+    if (!hasCloudIdentity()) {
+      showToast('Vui lòng đăng nhập tài khoản hoặc đặt Mã đồng bộ Cloud trước.');
       return;
     }
 
@@ -2705,7 +2772,7 @@
     els.webPushTestBtn.disabled = true;
     els.webPushTestBtn.textContent = 'Đang gửi...';
     try {
-      const res = await S.sendWebPushTest(syncKey);
+      const res = await S.sendWebPushTest(getActiveSyncKey());
       if (res.sent > 0) {
         showToast('Đã gửi thông báo đẩy thử! Kiểm tra màn hình khóa iPhone của bạn nhé 🔔');
       } else {
@@ -2721,13 +2788,12 @@
   }
 
   async function handleWebPushDisableClick() {
-    const syncKey = (state.settings.syncKey || '').trim();
     els.webPushDisableBtn.disabled = true;
     try {
       const localSub = await getLocalPushSubscription();
       if (localSub) {
-        if (syncKey.length >= 6 && localSub.endpoint) {
-          await S.deleteWebPushSubscription(syncKey, localSub.endpoint).catch(() => {});
+        if (hasCloudIdentity() && localSub.endpoint) {
+          await S.deleteWebPushSubscription(getActiveSyncKey(), localSub.endpoint).catch(() => {});
         }
         await localSub.unsubscribe().catch(() => {});
       }
@@ -2735,7 +2801,7 @@
       const wp = getWebPushSettings();
       wp.enabled = false;
       persist(true);
-      if (syncKey.length >= 6) {
+      if (hasCloudIdentity()) {
         await flushCloudPushNow();
       }
       updateNotifySidebarPill();
@@ -2752,7 +2818,7 @@
     wp.leadMinutes = [0, 5, 10, 15, 30].includes(rawLead) ? rawLead : 5;
     persist(true);
 
-    if (wp.enabled && state.settings.syncKey && state.settings.syncKey.trim().length >= 6) {
+    if (wp.enabled && hasCloudIdentity()) {
       await flushCloudPushNow();
       await runSilentAutoWebPushSchedule();
       showToast(`Đã cập nhật nhắc trước ${wp.leadMinutes === 0 ? 'đúng giờ' : wp.leadMinutes + ' phút'}.`);
@@ -2786,8 +2852,7 @@
   async function runSilentAutoWebPushSchedule() {
     if (!state) return;
     const wp = getWebPushSettings();
-    const syncKey = (state.settings.syncKey || '').trim();
-    if (!wp.enabled || syncKey.length < 6) return;
+    if (!wp.enabled || !hasCloudIdentity()) return;
 
     try {
       const pushed = await flushCloudPushNow();
@@ -2796,7 +2861,7 @@
       const upcomingTasks = collectUpcomingTasksForWebPush(2);
       if (upcomingTasks.length === 0) return;
 
-      await S.scheduleWebPushTasks(syncKey, upcomingTasks, wp.leadMinutes);
+      await S.scheduleWebPushTasks(getActiveSyncKey(), upcomingTasks, wp.leadMinutes);
     } catch (_) {
       // Quiet fallback when offline or QStash not configured locally
     }
@@ -2805,8 +2870,7 @@
   async function maybeAutoScheduleTaskWebPush(task) {
     if (!state || !task) return;
     const wp = getWebPushSettings();
-    const syncKey = (state.settings.syncKey || '').trim();
-    if (!wp.enabled || syncKey.length < 6) return;
+    if (!wp.enabled || !hasCloudIdentity()) return;
 
     try {
       // Always push state immediately first so /api/push-fire sees the new time & skips any old time
@@ -2818,7 +2882,7 @@
       const now = Date.now();
       if (!fireMs || fireMs <= now + 3000 || fireMs > now + 6 * 86400 * 1000) return;
 
-      await S.scheduleWebPushTasks(syncKey, [task], wp.leadMinutes);
+      await S.scheduleWebPushTasks(getActiveSyncKey(), [task], wp.leadMinutes);
     } catch (_) {
       // Quiet fallback so editing stays instantaneous
     }
@@ -2937,7 +3001,7 @@
     }
 
     els.ntfyAutoDailyBanner.hidden = false;
-    const isCloudReady = cloudStatus.cloudConfigured && Boolean(state.settings.syncKey);
+    const isCloudReady = cloudStatus.cloudConfigured && hasCloudIdentity();
     els.ntfyAutoDailyBanner.classList.toggle('is-cloud-active', isCloudReady);
 
     if (isCloudReady) {
@@ -3544,7 +3608,7 @@
       <div class="kpi-card">
         <div class="kpi-label">Bộ nhớ lưu trữ (${stats.engine === 'indexeddb' ? 'IndexedDB' : 'Local'})</div>
         <div class="kpi-value">${U.formatBytes(stats.bytes)}</div>
-        <div class="kpi-sub">${cloudStatus.cloudConfigured && state.settings.syncKey ? 'Đã kết nối Cloud Vercel' : 'Lưu cục bộ tốc độ cao'}</div>
+        <div class="kpi-sub">${cloudStatus.cloudConfigured && hasCloudIdentity() ? 'Đã kết nối Cloud Vercel' : 'Lưu cục bộ tốc độ cao'}</div>
       </div>
     `;
 
@@ -3675,6 +3739,25 @@
     const cloudReady = cloudStatus.cloudConfigured;
     els.cloudPushBtn.disabled = !cloudReady;
     els.cloudPullBtn.disabled = !cloudReady;
+
+    if (els.syncAccountLoggedIn && els.syncAccountLoggedOut && els.syncLegacyDetails) {
+      if (authUser) {
+        els.syncAccountLoggedIn.hidden = false;
+        els.syncAccountLoggedOut.hidden = true;
+        els.syncLegacyDetails.hidden = true;
+        els.syncAccountNameLabel.textContent = authUser.displayName || authUser.username;
+        els.accountCloudPushBtn.disabled = !cloudReady;
+        els.accountCloudPullBtn.disabled = !cloudReady;
+      } else {
+        els.syncAccountLoggedIn.hidden = true;
+        els.syncAccountLoggedOut.hidden = false;
+        els.syncLegacyDetails.hidden = false;
+        // Auto-expand legacy section if user already has a saved legacy syncKey
+        if (state && state.settings && state.settings.syncKey && state.settings.syncKey.trim().length >= 6) {
+          els.syncLegacyDetails.open = true;
+        }
+      }
+    }
   }
 
   async function handleSaveSyncSettings() {
@@ -3705,19 +3788,23 @@
   }
 
   async function handleManualCloudPush() {
-    const key = els.syncKeyInput.value.trim();
-    if (key.length < 6) {
-      showToast('Vui lòng nhập Mã đồng bộ cá nhân (ít nhất 6 ký tự).');
-      return;
+    const useAccount = Boolean(authUser);
+    let key = '';
+    if (!useAccount) {
+      key = els.syncKeyInput.value.trim();
+      if (key.length < 6) {
+        showToast('Vui lòng nhập Mã đồng bộ cá nhân (ít nhất 6 ký tự).');
+        return;
+      }
+      state.settings.syncKey = key;
+      state.settings.autoSync = els.autoSyncCheck.checked;
+      persist(true);
     }
-    state.settings.syncKey = key;
-    state.settings.autoSync = els.autoSyncCheck.checked;
-    persist(true);
 
     cloudStatus.state = 'syncing';
     renderSyncBadge();
     try {
-      await S.pushToCloud(state, key);
+      await S.pushToCloud(state, key, useAccount);
       cloudStatus.state = 'synced';
       startupCloudPullOk = true;
       cloudStatus.lastSyncedAt = Date.now();
@@ -3732,29 +3819,38 @@
   }
 
   async function handleManualCloudPull() {
-    const key = els.syncKeyInput.value.trim();
-    if (key.length < 6) {
-      showToast('Vui lòng nhập Mã đồng bộ cá nhân (ít nhất 6 ký tự).');
-      return;
+    const useAccount = Boolean(authUser);
+    let key = '';
+    if (!useAccount) {
+      key = els.syncKeyInput.value.trim();
+      if (key.length < 6) {
+        showToast('Vui lòng nhập Mã đồng bộ cá nhân (ít nhất 6 ký tự).');
+        return;
+      }
+      state.settings.syncKey = key;
+      state.settings.autoSync = els.autoSyncCheck.checked;
     }
-    state.settings.syncKey = key;
-    state.settings.autoSync = els.autoSyncCheck.checked;
 
     cloudStatus.state = 'syncing';
     renderSyncBadge();
     try {
-      const result = await S.pullFromCloud(key);
+      const result = await S.pullFromCloud(key, useAccount);
       if (!result.found) {
         cloudStatus.state = 'synced';
         startupCloudPullOk = true;
         renderSyncBadge();
-        showToast('Chưa có bản sao lưu nào trên Cloud cho mã đồng bộ này.');
+        showToast(useAccount ? 'Tài khoản này chưa có bản sao lưu nào trên Cloud.' : 'Chưa có bản sao lưu nào trên Cloud cho mã đồng bộ này.');
         return;
       }
       pushUndoSnapshot();
       state = result.state;
-      state.settings.syncKey = key;
-      state.settings.autoSync = els.autoSyncCheck.checked;
+      if (useAccount) {
+        state.settings.syncKey = '';
+        state.settings.autoSync = true;
+      } else {
+        state.settings.syncKey = key;
+        state.settings.autoSync = els.autoSyncCheck.checked;
+      }
       await S.saveStateAsync(state);
       cloudStatus.state = 'synced';
       startupCloudPullOk = true;
@@ -3771,6 +3867,405 @@
       renderSyncBadge();
       showToast(err.message || 'Không thể tải dữ liệu từ Cloud.');
     }
+  }
+
+  // =========================================================================
+  // ACCOUNT AUTHENTICATION UI & DATA-SAFE FLOWS
+  // =========================================================================
+  function closeSidebarUserMenu() {
+    if (!els.sidebarUserMenu || !els.sidebarUserMenuBtn) return;
+    els.sidebarUserMenu.hidden = true;
+    els.sidebarUserMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderAuthUI() {
+    if (!els.sidebarLoginBtn || !els.sidebarUserCard) return;
+    closeSidebarUserMenu();
+    if (authUser) {
+      const name = authUser.displayName || authUser.username;
+      els.sidebarLoginBtn.hidden = true;
+      els.sidebarUserCard.hidden = false;
+      els.sidebarUserAvatar.textContent = (name.trim().charAt(0) || 'U').toUpperCase();
+      els.sidebarUserName.textContent = name;
+      els.sidebarUserSub.textContent = authUser.username;
+    } else {
+      els.sidebarLoginBtn.hidden = false;
+      els.sidebarUserCard.hidden = true;
+    }
+  }
+
+  function clearAuthFormErrors() {
+    if (els.authLoginError) { els.authLoginError.hidden = true; els.authLoginError.textContent = ''; }
+    if (els.authRegisterError) { els.authRegisterError.hidden = true; els.authRegisterError.textContent = ''; }
+    if (els.authChangePassError) { els.authChangePassError.hidden = true; els.authChangePassError.textContent = ''; }
+  }
+
+  function showAuthFormError(el, message) {
+    if (!el) return;
+    el.textContent = message || 'Đã xảy ra lỗi.';
+    el.hidden = false;
+  }
+
+  function switchAuthTab(tab) {
+    clearAuthFormErrors();
+    const isRegister = tab === 'register';
+    els.authTabLoginBtn.classList.toggle('active', !isRegister);
+    els.authTabLoginBtn.setAttribute('aria-selected', String(!isRegister));
+    els.authTabRegisterBtn.classList.toggle('active', isRegister);
+    els.authTabRegisterBtn.setAttribute('aria-selected', String(isRegister));
+    els.authLoginForm.hidden = isRegister;
+    els.authRegisterForm.hidden = !isRegister;
+    els.authModalTitle.textContent = isRegister ? 'Đăng ký tài khoản' : 'Đăng nhập Nhịp Ngày';
+  }
+
+  function openAuthModal(defaultTab = 'login') {
+    closeSidebarUserMenu();
+    clearAuthFormErrors();
+    els.authGuestView.hidden = false;
+    els.authChangePassForm.hidden = true;
+    els.authLoginPassword.value = '';
+    els.authRegPassword.value = '';
+    els.authRegPasswordConfirm.value = '';
+    switchAuthTab(defaultTab);
+    els.authModalOverlay.hidden = false;
+    els.authModalOverlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => {
+      const target = defaultTab === 'register' ? els.authRegUsername : els.authLoginUsername;
+      if (target) target.focus();
+    }, 30);
+  }
+
+  function openChangePasswordModal() {
+    if (!authUser) {
+      openAuthModal('login');
+      return;
+    }
+    closeSidebarUserMenu();
+    clearAuthFormErrors();
+    els.authGuestView.hidden = true;
+    els.authChangePassForm.hidden = false;
+    els.authModalTitle.textContent = 'Đổi mật khẩu';
+    els.authChangePassUserLabel.textContent = authUser.displayName || authUser.username;
+    els.authCurrentPassword.value = '';
+    els.authNewPassword.value = '';
+    els.authNewPasswordConfirm.value = '';
+    els.authModalOverlay.hidden = false;
+    els.authModalOverlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => els.authCurrentPassword.focus(), 30);
+  }
+
+  function closeAuthModal() {
+    if (!els.authModalOverlay) return;
+    els.authModalOverlay.hidden = true;
+    els.authModalOverlay.setAttribute('aria-hidden', 'true');
+    // Clear password fields immediately on close so secrets never linger in DOM
+    if (els.authLoginPassword) els.authLoginPassword.value = '';
+    if (els.authRegPassword) els.authRegPassword.value = '';
+    if (els.authRegPasswordConfirm) els.authRegPasswordConfirm.value = '';
+    if (els.authCurrentPassword) els.authCurrentPassword.value = '';
+    if (els.authNewPassword) els.authNewPassword.value = '';
+    if (els.authNewPasswordConfirm) els.authNewPasswordConfirm.value = '';
+  }
+
+  /** Before register/login, detach any Web Push subscription still registered under legacy syncKey */
+  async function detachLegacySyncKeyWebPushIfNeeded() {
+    const oldSyncKey = (state && state.settings && typeof state.settings.syncKey === 'string')
+      ? state.settings.syncKey.trim()
+      : '';
+    const wp = getWebPushSettings();
+    if (oldSyncKey.length < 6 || !wp.enabled) return null;
+
+    const localSub = await getLocalPushSubscription();
+    if (localSub && localSub.endpoint) {
+      await S.deleteWebPushSubscription(oldSyncKey, localSub.endpoint).catch(() => {});
+      return { oldSyncKey, localSub };
+    }
+    return null;
+  }
+
+  async function restoreLegacySyncKeyWebPushIfNeeded(detached) {
+    if (!detached || !detached.oldSyncKey || !detached.localSub) return;
+    await S.saveWebPushSubscription(
+      detached.oldSyncKey,
+      typeof detached.localSub.toJSON === 'function' ? detached.localSub.toJSON() : detached.localSub
+    ).catch(() => {});
+  }
+
+  async function rebindLocalWebPushToAccount() {
+    const localSub = await getLocalPushSubscription();
+    if (!localSub) return;
+    await S.saveWebPushSubscription(
+      '',
+      typeof localSub.toJSON === 'function' ? localSub.toJSON() : localSub
+    ).catch(() => {});
+  }
+
+  async function handleAuthRegisterSubmit(e) {
+    e.preventDefault();
+    clearAuthFormErrors();
+
+    const displayName = els.authRegDisplayName.value.trim();
+    const username = els.authRegUsername.value.trim();
+    const password = els.authRegPassword.value;
+    const confirmPass = els.authRegPasswordConfirm.value;
+
+    if (username.length < 3 || username.length > 64) {
+      showAuthFormError(els.authRegisterError, 'Tên đăng nhập hoặc email phải từ 3 đến 64 ký tự.');
+      return;
+    }
+    if (password.length < 6) {
+      showAuthFormError(els.authRegisterError, 'Mật khẩu phải có ít nhất 6 ký tự.');
+      return;
+    }
+    if (password !== confirmPass) {
+      showAuthFormError(els.authRegisterError, 'Mật khẩu nhập lại không khớp.');
+      return;
+    }
+
+    const origText = els.authRegisterSubmitBtn.textContent;
+    els.authRegisterSubmitBtn.disabled = true;
+    els.authRegisterSubmitBtn.textContent = 'Đang tạo tài khoản...';
+
+    const prevSyncKey = state.settings.syncKey;
+    let authOk = false;
+    const detachedLegacy = await detachLegacySyncKeyWebPushIfNeeded();
+    try {
+      const regRes = await S.authRegister(username, password, displayName);
+      authOk = true;
+      authUser = regRes.user;
+      const hadWebPush = Boolean(getWebPushSettings().enabled);
+
+      // Push current 365-day local schedule into the newly created account
+      state.settings.syncKey = '';
+      state.settings.autoSync = true;
+      await S.saveStateAsync(state);
+      await S.pushToCloud(state, '', true);
+
+      startupCloudPullOk = true;
+      cloudStatus.available = true;
+      cloudStatus.cloudConfigured = true;
+      cloudStatus.state = 'synced';
+      cloudStatus.lastSyncedAt = Date.now();
+
+      if (hadWebPush) {
+        await rebindLocalWebPushToAccount();
+        runSilentAutoWebPushSchedule();
+      }
+
+      closeAuthModal();
+      renderAuthUI();
+      renderSyncBadge();
+      renderSyncModalSummary();
+      updateNotifySidebarPill();
+      showToast(`Đã tạo tài khoản ${authUser.displayName} và lưu lịch 365 ngày lên Cloud!`);
+    } catch (err) {
+      if (authOk) {
+        await S.authLogout().catch(() => {});
+        authUser = null;
+        startupCloudPullOk = false;
+        state.settings.syncKey = prevSyncKey;
+        await S.saveStateAsync(state);
+        renderAuthUI();
+      }
+      await restoreLegacySyncKeyWebPushIfNeeded(detachedLegacy);
+      const baseMsg = err && err.message ? err.message : 'Không thể đăng ký tài khoản.';
+      showAuthFormError(
+        els.authRegisterError,
+        authOk ? `${baseMsg} Tài khoản đã được tạo, hãy thử Đăng nhập lại.` : baseMsg
+      );
+    } finally {
+      els.authRegisterSubmitBtn.disabled = false;
+      els.authRegisterSubmitBtn.textContent = origText;
+    }
+  }
+
+  async function handleAuthLoginSubmit(e) {
+    e.preventDefault();
+    clearAuthFormErrors();
+
+    const username = els.authLoginUsername.value.trim();
+    const password = els.authLoginPassword.value;
+
+    if (username.length < 3 || password.length < 6) {
+      showAuthFormError(els.authLoginError, 'Vui lòng nhập đầy đủ tên đăng nhập/email và mật khẩu (tối thiểu 6 ký tự).');
+      return;
+    }
+
+    const origText = els.authLoginSubmitBtn.textContent;
+    els.authLoginSubmitBtn.disabled = true;
+    els.authLoginSubmitBtn.textContent = 'Đang đăng nhập...';
+
+    const prevSyncKey = state.settings.syncKey;
+    let authOk = false;
+    const detachedLegacy = await detachLegacySyncKeyWebPushIfNeeded();
+    try {
+      const loginRes = await S.authLogin(username, password);
+      authOk = true;
+      const localHadWebPush = Boolean(getWebPushSettings().enabled);
+      const localSubBeforeLogin = localHadWebPush ? await getLocalPushSubscription() : null;
+
+      // Pull account schedule from Cloud before deciding whether to replace or upload
+      const remote = await S.pullFromCloud('', true);
+
+      if (remote.found && remote.state) {
+        const accepted = window.confirm(
+          'Tài khoản đã có lịch. Thay lịch trên máy này bằng lịch của tài khoản? (Nên Xuất JSON trước nếu máy này có lịch riêng cần giữ)'
+        );
+        if (!accepted) {
+          await S.authLogout().catch(() => {});
+          await restoreLegacySyncKeyWebPushIfNeeded(detachedLegacy);
+          authUser = null;
+          showToast('Đã hủy đăng nhập — giữ nguyên lịch trên máy này.');
+          return;
+        }
+        authUser = loginRes.user;
+        state = remote.state;
+        state.settings.syncKey = '';
+        state.settings.autoSync = true;
+        if (localHadWebPush) {
+          getWebPushSettings().enabled = true;
+        }
+        await S.saveStateAsync(state);
+      } else {
+        // Account has no Cloud schedule yet -> push current device's schedule up
+        authUser = loginRes.user;
+        state.settings.syncKey = '';
+        state.settings.autoSync = true;
+        await S.saveStateAsync(state);
+        await S.pushToCloud(state, '', true);
+      }
+
+      startupCloudPullOk = true;
+      cloudStatus.available = true;
+      cloudStatus.cloudConfigured = true;
+      cloudStatus.state = 'synced';
+      cloudStatus.lastSyncedAt = Date.now();
+
+      applyTheme();
+      applySoundIcon();
+      applyTimelineZoomUI();
+      renderAll();
+      renderAuthUI();
+      renderSyncBadge();
+      renderSyncModalSummary();
+      updateNotifySidebarPill();
+
+      if (localHadWebPush || (localSubBeforeLogin && getWebPushSettings().enabled)) {
+        await rebindLocalWebPushToAccount();
+        runSilentAutoWebPushSchedule();
+      }
+
+      closeAuthModal();
+      showToast(`Chào mừng ${authUser.displayName}! Đã đồng bộ lịch 365 ngày.`);
+    } catch (err) {
+      if (authOk) {
+        await S.authLogout().catch(() => {});
+        authUser = null;
+        startupCloudPullOk = false;
+        state.settings.syncKey = prevSyncKey;
+        await S.saveStateAsync(state);
+        renderAuthUI();
+      }
+      await restoreLegacySyncKeyWebPushIfNeeded(detachedLegacy);
+      showAuthFormError(els.authLoginError, err && err.message ? err.message : 'Đăng nhập thất bại.');
+    } finally {
+      els.authLoginSubmitBtn.disabled = false;
+      els.authLoginSubmitBtn.textContent = origText;
+    }
+  }
+
+  async function handleAuthChangePassSubmit(e) {
+    e.preventDefault();
+    clearAuthFormErrors();
+
+    const curPass = els.authCurrentPassword.value;
+    const newPass = els.authNewPassword.value;
+    const confirmNew = els.authNewPasswordConfirm.value;
+
+    if (curPass.length < 6 || newPass.length < 6) {
+      showAuthFormError(els.authChangePassError, 'Mật khẩu hiện tại và mật khẩu mới phải tối thiểu 6 ký tự.');
+      return;
+    }
+    if (newPass !== confirmNew) {
+      showAuthFormError(els.authChangePassError, 'Mật khẩu mới nhập lại không khớp.');
+      return;
+    }
+
+    const origText = els.authChangePassSubmitBtn.textContent;
+    els.authChangePassSubmitBtn.disabled = true;
+    els.authChangePassSubmitBtn.textContent = 'Đang lưu...';
+    try {
+      await S.authChangePassword(curPass, newPass);
+      closeAuthModal();
+      showToast('Đã đổi mật khẩu thành công!');
+    } catch (err) {
+      showAuthFormError(els.authChangePassError, err && err.message ? err.message : 'Không thể đổi mật khẩu.');
+    } finally {
+      els.authChangePassSubmitBtn.disabled = false;
+      els.authChangePassSubmitBtn.textContent = origText;
+    }
+  }
+
+  async function handleAuthLogout() {
+    closeSidebarUserMenu();
+
+    // Cancel any debounced cloud push so logout never triggers a POST /api/sync
+    if (cloudSyncTimer) {
+      clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = null;
+    }
+
+    // While session cookie is still present, remove this device's push subscription from account
+    try {
+      const localSub = await getLocalPushSubscription();
+      if (localSub) {
+        if (localSub.endpoint) {
+          await S.deleteWebPushSubscription('', localSub.endpoint).catch(() => {});
+        }
+        await localSub.unsubscribe().catch(() => {});
+      }
+    } catch (_) {
+      // Ignore push cleanup error so logout always completes
+    }
+
+    try {
+      await S.authLogout();
+    } catch (_) {
+      getWebPushSettings().enabled = false;
+      await S.saveStateAsync(state);
+      showToast('Chưa đăng xuất được — kiểm tra mạng rồi thử lại.');
+      renderAuthUI();
+      return;
+    }
+
+    authUser = null;
+    startupCloudPullOk = false;
+    getWebPushSettings().enabled = false;
+    await S.saveStateAsync(state);
+
+    const shouldWipeLocal = window.confirm('Xoá lịch trên máy này? (lịch vẫn còn trong tài khoản)');
+    if (shouldWipeLocal) {
+      state = S.createDefaultState();
+      lastUndoSnapshot = null;
+      await S.saveStateAsync(state);
+      applyTheme();
+      applySoundIcon();
+      applyTimelineZoomUI();
+    }
+
+    cloudStatus.state = 'local';
+    cloudStatus.lastSyncedAt = null;
+    closeSyncModal();
+    renderAll();
+    renderAuthUI();
+    renderSyncBadge();
+    renderSyncModalSummary();
+    updateNotifySidebarPill();
+    showToast(
+      shouldWipeLocal
+        ? 'Đã đăng xuất và đưa lịch trên máy về mặc định.'
+        : 'Đã đăng xuất — giữ nguyên lịch trên máy này.'
+    );
   }
 
   // =========================================================================
@@ -4524,6 +5019,65 @@
       selectDate(btn.dataset.yearDate);
     });
 
+    // Account Sidebar & Auth Modal events
+    if (els.sidebarLoginBtn) {
+      els.sidebarLoginBtn.addEventListener('click', () => {
+        closeMobileSidebar();
+        openAuthModal('login');
+      });
+    }
+    if (els.sidebarUserMenuBtn) {
+      els.sidebarUserMenuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextOpen = els.sidebarUserMenu.hidden;
+        els.sidebarUserMenu.hidden = !nextOpen;
+        els.sidebarUserMenuBtn.setAttribute('aria-expanded', String(nextOpen));
+      });
+    }
+    if (els.userMenuChangePassBtn) {
+      els.userMenuChangePassBtn.addEventListener('click', () => {
+        closeMobileSidebar();
+        openChangePasswordModal();
+      });
+    }
+    if (els.userMenuLogoutBtn) {
+      els.userMenuLogoutBtn.addEventListener('click', () => {
+        closeMobileSidebar();
+        handleAuthLogout();
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (els.sidebarUserCard && !els.sidebarUserCard.contains(e.target)) {
+        closeSidebarUserMenu();
+      }
+    });
+    if (els.closeAuthModalBtn) {
+      els.closeAuthModalBtn.addEventListener('click', closeAuthModal);
+    }
+    if (els.cancelChangePassBtn) {
+      els.cancelChangePassBtn.addEventListener('click', closeAuthModal);
+    }
+    if (els.authModalOverlay) {
+      els.authModalOverlay.addEventListener('click', (e) => {
+        if (e.target === els.authModalOverlay) closeAuthModal();
+      });
+    }
+    if (els.authTabLoginBtn) {
+      els.authTabLoginBtn.addEventListener('click', () => switchAuthTab('login'));
+    }
+    if (els.authTabRegisterBtn) {
+      els.authTabRegisterBtn.addEventListener('click', () => switchAuthTab('register'));
+    }
+    if (els.authLoginForm) {
+      els.authLoginForm.addEventListener('submit', handleAuthLoginSubmit);
+    }
+    if (els.authRegisterForm) {
+      els.authRegisterForm.addEventListener('submit', handleAuthRegisterSubmit);
+    }
+    if (els.authChangePassForm) {
+      els.authChangePassForm.addEventListener('submit', handleAuthChangePassSubmit);
+    }
+
     // Storage & Vercel Cloud Sync Modal events
     els.openSyncModalBtn.addEventListener('click', () => {
       closeMobileSidebar();
@@ -4533,6 +5087,33 @@
     els.syncModalOverlay.addEventListener('click', (e) => {
       if (e.target === els.syncModalOverlay) closeSyncModal();
     });
+    if (els.syncOpenLoginBtn) {
+      els.syncOpenLoginBtn.addEventListener('click', () => {
+        closeSyncModal();
+        openAuthModal('login');
+      });
+    }
+    if (els.syncOpenRegisterBtn) {
+      els.syncOpenRegisterBtn.addEventListener('click', () => {
+        closeSyncModal();
+        openAuthModal('register');
+      });
+    }
+    if (els.accountCloudPushBtn) {
+      els.accountCloudPushBtn.addEventListener('click', handleManualCloudPush);
+    }
+    if (els.accountCloudPullBtn) {
+      els.accountCloudPullBtn.addEventListener('click', handleManualCloudPull);
+    }
+    if (els.syncChangePassBtn) {
+      els.syncChangePassBtn.addEventListener('click', () => {
+        closeSyncModal();
+        openChangePasswordModal();
+      });
+    }
+    if (els.syncLogoutBtn) {
+      els.syncLogoutBtn.addEventListener('click', handleAuthLogout);
+    }
     els.saveSyncKeyBtn.addEventListener('click', handleSaveSyncSettings);
     els.cloudPushBtn.addEventListener('click', handleManualCloudPush);
     els.cloudPullBtn.addEventListener('click', handleManualCloudPull);
@@ -4613,6 +5194,8 @@
         closeTaskModal();
         closeNotifyModal();
         closeInstallGuideModal();
+        closeAuthModal();
+        closeSidebarUserMenu();
         closeSleepModal();
         closeTemplatesModal();
         closeAnalyticsModal();
@@ -4630,6 +5213,7 @@
         !els.taskModalOverlay.hidden ||
         !els.notifyModalOverlay.hidden ||
         !els.installGuideModalOverlay.hidden ||
+        !els.authModalOverlay.hidden ||
         !els.sleepModalOverlay.hidden ||
         !els.templatesModalOverlay.hidden ||
         !els.analyticsModalOverlay.hidden ||
@@ -4675,22 +5259,35 @@
     requestAnimationFrame(() => scrollToCurrentOrMorning());
     setInterval(updateNowIndicator, 20000);
 
-    // Probe optional Vercel Cloud Sync endpoint asynchronously without blocking UI
-    const res = await S.checkCloudStatus();
+    // Probe optional Vercel Cloud Sync endpoint & current account session before auto-pull
+    const [res, me] = await Promise.all([
+      S.checkCloudStatus(),
+      S.authGetMe()
+    ]);
     cloudStatus.checked = true;
     cloudStatus.available = res.available;
     cloudStatus.cloudConfigured = res.cloudConfigured;
     cloudStatus.provider = res.provider || 'none';
+
+    if (me.authenticated && me.user) {
+      authUser = me.user;
+      state.settings.autoSync = true;
+    } else {
+      authUser = null;
+    }
+
+    renderAuthUI();
     renderSyncBadge();
     updateNotifySidebarPill();
 
-    // Auto-pull newer cloud snapshot on startup if user enabled Cloud Sync
-    if (cloudStatus.cloudConfigured && state.settings.syncKey && state.settings.autoSync) {
+    // Auto-pull newer cloud snapshot on startup if logged in or legacy Cloud Sync enabled
+    if (cloudStatus.cloudConfigured && hasCloudIdentity() && isAutoSyncEffective()) {
       try {
-        const remote = await S.pullFromCloud(state.settings.syncKey);
+        const useAccount = Boolean(authUser);
+        const remote = await S.pullFromCloud(getActiveSyncKey(), useAccount);
         if (remote.found && remote.state && remote.state.updatedAt > (state.updatedAt || 0)) {
-          const keepKey = state.settings.syncKey;
-          const keepAuto = state.settings.autoSync;
+          const keepKey = useAccount ? '' : state.settings.syncKey;
+          const keepAuto = useAccount ? true : state.settings.autoSync;
           state = remote.state;
           state.settings.syncKey = keepKey;
           state.settings.autoSync = keepAuto;

@@ -691,16 +691,19 @@
     }
   }
 
-  async function pushToCloud(state, syncKey) {
-    if (!syncKey || !syncKey.trim()) {
-      throw new Error('Vui lòng nhập Mã đồng bộ cá nhân trước.');
+  async function pushToCloud(state, syncKey, useSession) {
+    const cleanKey = typeof syncKey === 'string' ? syncKey.trim() : '';
+    if (!useSession && !cleanKey) {
+      throw new Error('Vui lòng đăng nhập tài khoản hoặc nhập Mã đồng bộ cá nhân trước.');
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (cleanKey) {
+      headers['X-Sync-Key'] = cleanKey;
     }
     const res = await fetch('/api/sync', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Sync-Key': syncKey.trim()
-      },
+      credentials: 'same-origin',
+      headers,
       body: JSON.stringify({ data: state })
     });
     const data = await res.json().catch(() => ({}));
@@ -710,16 +713,20 @@
     return data;
   }
 
-  async function pullFromCloud(syncKey) {
-    if (!syncKey || !syncKey.trim()) {
-      throw new Error('Vui lòng nhập Mã đồng bộ cá nhân trước.');
+  async function pullFromCloud(syncKey, useSession) {
+    const cleanKey = typeof syncKey === 'string' ? syncKey.trim() : '';
+    if (!useSession && !cleanKey) {
+      throw new Error('Vui lòng đăng nhập tài khoản hoặc nhập Mã đồng bộ cá nhân trước.');
+    }
+    const headers = {};
+    if (cleanKey) {
+      headers['X-Sync-Key'] = cleanKey;
     }
     const res = await fetch('/api/sync', {
       method: 'GET',
       cache: 'no-store',
-      headers: {
-        'X-Sync-Key': syncKey.trim()
-      }
+      credentials: 'same-origin',
+      headers
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -733,6 +740,100 @@
       throw new Error('Dữ liệu trên Cloud không hợp lệ.');
     }
     return { found: true, state: clean, syncedAt: payload.syncedAt };
+  }
+
+  // =========================================================================
+  // ACCOUNT AUTHENTICATION CLIENT (/api/auth — HttpOnly session cookie)
+  // =========================================================================
+  async function authGetMe() {
+    if (!canUseCloudApi()) {
+      return { available: false, cloudConfigured: false, authenticated: false, user: null };
+    }
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin'
+      });
+      if (!res.ok) {
+        return { available: false, cloudConfigured: false, authenticated: false, user: null };
+      }
+      const data = await res.json().catch(() => ({}));
+      return {
+        available: true,
+        cloudConfigured: Boolean(data.cloudConfigured),
+        authenticated: Boolean(data.authenticated && data.user),
+        user: data.user || null
+      };
+    } catch (_) {
+      return { available: false, cloudConfigured: false, authenticated: false, user: null };
+    }
+  }
+
+  async function authRegister(username, password, displayName) {
+    const res = await fetch('/api/auth?action=register', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: String(username || '').trim(),
+        password: String(password || ''),
+        displayName: String(displayName || '').trim()
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi đăng ký tài khoản (${res.status})`);
+    }
+    return data;
+  }
+
+  async function authLogin(username, password) {
+    const res = await fetch('/api/auth?action=login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: String(username || '').trim(),
+        password: String(password || '')
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi đăng nhập (${res.status})`);
+    }
+    return data;
+  }
+
+  async function authLogout() {
+    const res = await fetch('/api/auth?action=logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi đăng xuất (${res.status})`);
+    }
+    return data;
+  }
+
+  async function authChangePassword(currentPassword, newPassword) {
+    const res = await fetch('/api/auth?action=change-password', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        currentPassword: String(currentPassword || ''),
+        newPassword: String(newPassword || '')
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi đổi mật khẩu (${res.status})`);
+    }
+    return data;
   }
 
   // =========================================================================
@@ -824,10 +925,14 @@
   }
 
   async function saveWebPushSubscription(syncKey, subscription) {
+    const payload = { subscription };
+    const cleanKey = typeof syncKey === 'string' ? syncKey.trim() : '';
+    if (cleanKey) payload.syncKey = cleanKey;
     const res = await fetch('/api/push-subscribe', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ syncKey: String(syncKey || '').trim(), subscription })
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -837,10 +942,14 @@
   }
 
   async function deleteWebPushSubscription(syncKey, endpoint) {
+    const payload = { endpoint };
+    const cleanKey = typeof syncKey === 'string' ? syncKey.trim() : '';
+    if (cleanKey) payload.syncKey = cleanKey;
     const res = await fetch('/api/push-subscribe', {
       method: 'DELETE',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ syncKey: String(syncKey || '').trim(), endpoint })
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -850,10 +959,14 @@
   }
 
   async function sendWebPushTest(syncKey) {
+    const payload = { action: 'test' };
+    const cleanKey = typeof syncKey === 'string' ? syncKey.trim() : '';
+    if (cleanKey) payload.syncKey = cleanKey;
     const res = await fetch('/api/push-subscribe?action=test', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'test', syncKey: String(syncKey || '').trim() })
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -866,14 +979,14 @@
     if (!canUseCloudApi()) return { ok: false, skipped: true };
     const cleanTasks = Array.isArray(tasks) ? tasks.slice(0, 35) : [];
     if (cleanTasks.length === 0) return { ok: true, scheduled: 0 };
+    const payload = { leadMinutes, tasks: cleanTasks };
+    const cleanKey = typeof syncKey === 'string' ? syncKey.trim() : '';
+    if (cleanKey) payload.syncKey = cleanKey;
     const res = await fetch('/api/push-schedule', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        syncKey: String(syncKey || '').trim(),
-        leadMinutes,
-        tasks: cleanTasks
-      })
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -886,6 +999,7 @@
     CATEGORIES,
     CATEGORY_MAP,
     DAILY_TEMPLATES,
+    createDefaultState: createSeedState,
     loadStateAsync,
     saveStateAsync,
     normalizeState,
@@ -899,6 +1013,11 @@
     checkCloudStatus,
     pushToCloud,
     pullFromCloud,
+    authGetMe,
+    authRegister,
+    authLogin,
+    authLogout,
+    authChangePassword,
     sendNtfyNotifications,
     fetchVapidPublicKey,
     saveWebPushSubscription,

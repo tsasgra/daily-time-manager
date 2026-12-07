@@ -80,16 +80,23 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  const rawKey = req.headers['x-sync-key'];
-  const syncKey = typeof rawKey === 'string' ? rawKey.trim() : '';
-  if (syncKey.length < 6 || syncKey.length > 128) {
-    return res.status(400).json({
-      ok: false,
-      error: 'Mã đồng bộ cá nhân (X-Sync-Key) phải từ 6 đến 128 ký tự.'
-    });
-  }
+  const authLib = await import('./_lib/auth.mjs');
+  const session = authLib.getAuthenticatedSession(req);
 
-  const redisKey = buildRedisKey(syncKey);
+  let redisKey = '';
+  if (session && session.wk) {
+    redisKey = session.wk;
+  } else {
+    const rawKey = req.headers['x-sync-key'];
+    const syncKey = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (syncKey.length < 6 || syncKey.length > 128) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Vui lòng đăng nhập tài khoản hoặc nhập Mã đồng bộ cá nhân (6–128 ký tự).'
+      });
+    }
+    redisKey = buildRedisKey(syncKey);
+  }
 
   try {
     if (req.method === 'GET') {

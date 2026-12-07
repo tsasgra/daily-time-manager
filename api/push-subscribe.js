@@ -52,16 +52,25 @@ module.exports = async function handler(req, res) {
   }
 
   const body = parseRequestBody(req) || {};
-  const syncKey = lib.validateSyncKey(body.syncKey || req.headers['x-sync-key']);
-  if (!syncKey) {
-    return res.status(400).json({
-      ok: false,
-      error: 'Mã đồng bộ cá nhân (syncKey) phải từ 6 đến 128 ký tự.'
-    });
-  }
+  const authLib = await import('./_lib/auth.mjs');
+  const session = authLib.getAuthenticatedSession(req);
 
-  const redisKey = lib.buildRedisKey(syncKey);
-  const pushHashKey = lib.buildPushHashKeyFromSyncKey(syncKey);
+  let redisKey = '';
+  let pushHashKey = '';
+  if (session && session.wk) {
+    redisKey = session.wk;
+    pushHashKey = lib.buildPushHashKeyFromRedisKey(session.wk);
+  } else {
+    const syncKey = lib.validateSyncKey(body.syncKey || req.headers['x-sync-key']);
+    if (!syncKey) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Vui lòng đăng nhập tài khoản hoặc nhập Mã đồng bộ cá nhân (6–128 ký tự).'
+      });
+    }
+    redisKey = lib.buildRedisKey(syncKey);
+    pushHashKey = lib.buildPushHashKeyFromSyncKey(syncKey);
+  }
 
   try {
     if (req.method === 'POST') {
