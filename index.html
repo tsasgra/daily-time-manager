@@ -939,17 +939,23 @@
         </div>
 
         <!-- ALTERNATIVE BLOCK: NTFY APP -->
-        <div class="ntfy-alt-section">
-          <h4 class="notify-section-heading notify-alt-heading">Cách khác: qua app ntfy</h4>
+        <details class="ntfy-alt-section" id="ntfyAltDetails">
+          <summary class="ntfy-alt-summary">
+            <span class="ntfy-alt-summary-text">
+              <span class="notify-section-heading notify-alt-heading">Cách khác: qua app ntfy</span>
+              <span class="ntfy-alt-summary-note" id="ntfyAltSummaryNote" hidden>Không cần nếu đã bật thông báo trực tiếp ở trên</span>
+            </span>
+          </summary>
 
-          <div class="sync-guide-box notify-guide-box">
-            <strong>Cài đặt trên iPhone trong 1 phút (miễn phí, báo ngay cả khi khóa màn hình):</strong>
-            <ol>
-              <li>Vào <strong>App Store</strong> tải ứng dụng miễn phí <strong>ntfy</strong> → mở app và chọn <strong>Cho phép thông báo (Allow Notifications)</strong>.</li>
-              <li>Trong app <strong>ntfy</strong>, bấm dấu <strong>+</strong> (Subscribe) → dán <strong>Tên kênh riêng</strong> ở ô bên dưới → bấm <strong>Subscribe</strong>.</li>
-              <li>Bấm nút <strong>Gửi thử ngay về iPhone</strong> bên dưới để kiểm tra tiếng ting-ting!</li>
-            </ol>
-          </div>
+          <div class="ntfy-alt-body">
+            <div class="sync-guide-box notify-guide-box">
+              <strong>Cài đặt trên iPhone trong 1 phút (miễn phí, báo ngay cả khi khóa màn hình):</strong>
+              <ol>
+                <li>Vào <strong>App Store</strong> tải ứng dụng miễn phí <strong>ntfy</strong> → mở app và chọn <strong>Cho phép thông báo (Allow Notifications)</strong>.</li>
+                <li>Trong app <strong>ntfy</strong>, bấm dấu <strong>+</strong> (Subscribe) → dán <strong>Tên kênh riêng</strong> ở ô bên dưới → bấm <strong>Subscribe</strong>.</li>
+                <li>Bấm nút <strong>Gửi thử qua ntfy</strong> bên dưới để kiểm tra tiếng ting-ting!</li>
+              </ol>
+            </div>
 
           <div class="form-group">
             <label class="field-label" for="ntfyTopicInput">Tên kênh ntfy riêng của bạn (nên đặt khó đoán để giữ riêng tư)</label>
@@ -1004,20 +1010,21 @@
 
           <div class="notify-preview-section">
             <div class="notify-preview-header">
-              <span class="field-label" style="margin:0">Danh sách thông báo sắp gửi về iPhone</span>
+              <span class="field-label" style="margin:0">Danh sách hẹn qua ntfy</span>
               <span class="badge-count" id="notifyQueueCount">0 việc</span>
             </div>
             <div class="notify-preview-list" id="notifyPreviewList"></div>
           </div>
 
           <div class="modal-footer notify-modal-footer">
-            <button type="button" class="btn-subtle sm" id="ntfyTestBtn">Gửi thử ngay về iPhone</button>
+            <button type="button" class="btn-subtle sm" id="ntfyTestBtn">Gửi thử qua ntfy</button>
             <div class="modal-footer-right">
               <button type="button" class="btn-subtle sm" id="ntfySaveOnlyBtn">Lưu cài đặt</button>
-              <button type="button" class="btn-primary" id="ntfyScheduleAllBtn">Hẹn thông báo về iPhone</button>
+              <button type="button" class="btn-primary" id="ntfyScheduleAllBtn">Hẹn thông báo qua ntfy</button>
             </div>
           </div>
-        </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>

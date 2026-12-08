@@ -300,6 +300,8 @@
     webPushEnableBtn: $('webPushEnableBtn'),
     webPushTestBtn: $('webPushTestBtn'),
     webPushDisableBtn: $('webPushDisableBtn'),
+    ntfyAltDetails: $('ntfyAltDetails'),
+    ntfyAltSummaryNote: $('ntfyAltSummaryNote'),
     ntfyTopicInput: $('ntfyTopicInput'),
     ntfyGenerateTopicBtn: $('ntfyGenerateTopicBtn'),
     ntfyCopyTopicBtn: $('ntfyCopyTopicBtn'),
@@ -2585,6 +2587,28 @@
     }
   }
 
+  let lastRenderedWebPushEnabled = null;
+
+  function syncNtfyAltSection(updateOpen) {
+    const wp = getWebPushSettings();
+    const cfg = getNtfySettings();
+    const isWebPushOn = Boolean(wp.enabled);
+    const hasNtfyTopic = Boolean((cfg.topic || '').trim());
+
+    if (els.ntfyAltSummaryNote) {
+      els.ntfyAltSummaryNote.hidden = !isWebPushOn;
+    }
+
+    if (els.ntfyScheduleAllBtn) {
+      els.ntfyScheduleAllBtn.classList.toggle('btn-primary', !isWebPushOn);
+      els.ntfyScheduleAllBtn.classList.toggle('btn-subtle', isWebPushOn);
+    }
+
+    if (els.ntfyAltDetails && updateOpen) {
+      els.ntfyAltDetails.open = !(isWebPushOn && !hasNtfyTopic);
+    }
+  }
+
   async function renderWebPushSection() {
     if (!els.webPushSection || !state) return;
     const wp = getWebPushSettings();
@@ -2659,6 +2683,11 @@
 
     els.webPushTestBtn.disabled = !hasIdentity || (!wp.enabled && !localSub);
     els.webPushDisableBtn.hidden = !wp.enabled && !localSub;
+
+    const isWebPushOn = Boolean(wp.enabled);
+    const webPushChanged = lastRenderedWebPushEnabled !== null && lastRenderedWebPushEnabled !== isWebPushOn;
+    lastRenderedWebPushEnabled = isWebPushOn;
+    syncNtfyAltSection(webPushChanged);
   }
 
   async function handleEnableWebPushClick() {
@@ -2981,6 +3010,8 @@
     els.ntfyPomodoroCheck.checked = cfg.notifyPomodoro !== false;
     els.ntfyAutoEditCheck.checked = cfg.autoNotifyOnEdit !== false;
 
+    lastRenderedWebPushEnabled = Boolean(getWebPushSettings().enabled);
+    syncNtfyAltSection(true);
     renderWebPushSection();
     renderAutoDailyBanner();
     renderNotifyPreviewList();
@@ -3039,13 +3070,14 @@
         </div>
       `;
       els.ntfyScheduleAllBtn.disabled = true;
+      els.ntfyScheduleAllBtn.textContent = 'Hẹn thông báo qua ntfy';
       return;
     }
 
     els.ntfyScheduleAllBtn.disabled = false;
     els.ntfyScheduleAllBtn.textContent = pendingCount > 0
-      ? `Hẹn ngay ${pendingCount} thông báo về iPhone`
-      : `Hẹn lại tất cả (${items.length} việc)`;
+      ? `Hẹn ${pendingCount} thông báo qua ntfy`
+      : `Hẹn lại tất cả qua ntfy (${items.length} việc)`;
 
     const today = U.getTodayKey();
     const tomorrow = U.addDays(today, 1);
