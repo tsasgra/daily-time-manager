@@ -1327,7 +1327,7 @@ button {
   border-radius: 10px;
   padding: 6px 10px 8px 12px;
   pointer-events: auto;
-  cursor: grab;
+  cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1384,14 +1384,6 @@ button {
 .time-block:hover {
   box-shadow: var(--shadow-md);
   z-index: 6;
-}
-
-.time-block.is-dragging {
-  cursor: grabbing;
-  opacity: 0.88;
-  box-shadow: var(--shadow-lg);
-  z-index: 20;
-  transition: none;
 }
 
 .time-block.is-done {
@@ -1540,34 +1532,6 @@ button {
   margin-top: 2px;
 }
 
-/* Resize handle */
-.block-resize-handle {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 8px;
-  cursor: ns-resize;
-  touch-action: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.block-resize-handle::after {
-  content: '';
-  width: 26px;
-  height: 3px;
-  border-radius: 99px;
-  background: currentColor;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.time-block:hover .block-resize-handle::after {
-  opacity: 0.35;
-}
-
 /* Now Indicator */
 .now-indicator {
   position: absolute;
@@ -1593,31 +1557,6 @@ button {
   flex: 1;
   height: 2px;
   background: var(--accent);
-}
-
-/* Drop Preview Ghost */
-.drop-ghost {
-  position: absolute;
-  left: 60px;
-  right: 14px;
-  border-radius: 10px;
-  border: 2px dashed var(--accent);
-  background: var(--accent-soft);
-  pointer-events: none;
-  z-index: 15;
-  display: flex;
-  align-items: flex-start;
-  padding: 4px 10px;
-}
-
-.drop-ghost-time {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent-text);
-  background: var(--bg-surface);
-  padding: 1px 6px;
-  border-radius: 4px;
 }
 
 /* ==========================================================================
@@ -1776,7 +1715,7 @@ button {
   border-radius: 10px;
   margin-bottom: 7px;
   transition: all 0.15s ease;
-  cursor: grab;
+  cursor: pointer;
 }
 
 .task-card:hover {

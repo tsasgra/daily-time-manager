@@ -1,6 +1,6 @@
 # Nhịp Ngày — Web Quản Lý Thời Gian 365 Ngày
 
-Ứng dụng web quản lý thời gian từng ngày trực quan (lịch khung 24 giờ, kéo thả đổi giờ, Pomodoro, nhật ký cuối ngày, thống kê tuần), hỗ trợ **lưu trữ toàn bộ 365 ngày** và **đề xuất áp dụng thay đổi cho tất cả các ngày tiếp theo**.
+Ứng dụng web quản lý thời gian từng ngày trực quan (lịch khung 24 giờ, Pomodoro, nhật ký cuối ngày, thống kê tuần), hỗ trợ **lưu trữ toàn bộ 365 ngày** và **đề xuất áp dụng thay đổi cho tất cả các ngày tiếp theo**.
 
 ## Kiến trúc lưu trữ 365 ngày (tối ưu cho GitHub + Vercel)
 
@@ -14,7 +14,7 @@
 
 ## Tính năng chỉnh 1 ngày & đề xuất cho các ngày tiếp theo
 
-- **Khi thêm, sửa, kéo đổi giờ, kéo đổi thời lượng hoặc xóa 1 việc:** Thanh đề xuất nổi xuất hiện ngay lập tức với các lựa chọn 1 chạm:
+- **Khi thêm, sửa hoặc xóa 1 việc:** Thanh đề xuất nổi xuất hiện ngay lập tức với các lựa chọn 1 chạm:
   - *Áp dụng cho tất cả các ngày tiếp theo* (đến hết chu kỳ 365 ngày)
   - *Chỉ các ngày cùng thứ* (ví dụ: tất cả các Thứ Ba tiếp theo)
   - *Đồng bộ cả ngày này sang các ngày tiếp theo* (chế độ **Ghi đè** hoặc **Cập nhật thông minh giữ lại việc riêng của từng ngày**)

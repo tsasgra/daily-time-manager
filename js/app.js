@@ -141,8 +141,6 @@
     timelineHours: $('timelineHours'),
     timelineBlocksLayer: $('timelineBlocksLayer'),
     nowIndicator: $('nowIndicator'),
-    dropGhost: $('dropGhost'),
-    dropGhostTime: $('dropGhostTime'),
 
     taskTotalBadge: $('taskTotalBadge'),
     taskStatusFilter: $('taskStatusFilter'),
@@ -1184,15 +1182,6 @@
     return ((mins - startBase) / 60) * getHourHeight();
   }
 
-  function pxToSnappedMins(yPx) {
-    const px = getHourHeight();
-    const startBase = U.TIMELINE_START_HOUR * 60;
-    const rawMins = startBase + (yPx / px) * 60;
-    const step = px >= 192 ? 5 : 15;
-    const snapped = U.snapToStep(rawMins, step);
-    return Math.max(startBase, Math.min(U.TIMELINE_END_HOUR * 60 - 5, snapped));
-  }
-
   function renderTimelineBlocks() {
     const hourHeight = getHourHeight();
     let dayTasks = getTasksForDate(selectedDate).filter(t => t.startTime);
@@ -1292,7 +1281,6 @@
           </div>
           ${!compact ? `<div class="block-meta"><span>${timeRange}</span><span>•</span><span>${U.formatDurationCompact(task.duration)}</span>${overnightBadge ? `<span>${overnightBadge}</span>` : ''}</div>` : ''}
           ${showNotes ? `<div class="block-notes-preview">${U.escapeHtml(task.notes)}</div>` : ''}
-          ${!isContinuation ? `<div class="block-resize-handle" data-resize-id="${task.id}" title="Kéo để thay đổi thời lượng"></div>` : ''}
         </div>
       `;
     }).join('');
@@ -1388,7 +1376,7 @@
         sections.push(`
           <div class="task-group">
             <div class="task-group-header">
-              <span class="task-group-title">Chưa xếp giờ (${unscheduled.length}) • Kéo sang lịch</span>
+              <span class="task-group-title">Chưa xếp giờ (${unscheduled.length}) • Chạm để đặt giờ</span>
             </div>
             ${unscheduled.map(renderTaskCard).join('')}
           </div>
@@ -1428,7 +1416,6 @@
     return `
       <article
         class="task-card ${task.completed ? 'is-done' : ''} ${task.highlight ? 'is-mit' : ''}"
-        draggable="true"
         data-task-id="${task.id}"
       >
         <button
@@ -2157,8 +2144,7 @@
   }
 
   // =========================================================================
-  // TIMELINE INTERACTIONS: CLICK TO ADD, POINTER DRAG-TO-MOVE, POINTER RESIZE,
-  // AND HTML5 DRAG-FROM-TASKLIST
+  // TIMELINE INTERACTIONS: CLICK EMPTY SLOT TO ADD, CLICK BLOCK TO EDIT
   // =========================================================================
   function setupTimelineInteractions() {
     els.timelineHours.addEventListener('click', (e) => {
@@ -2175,221 +2161,24 @@
       openTaskModal({ defaultStartTime: startTime });
     });
 
-    els.timelineBlocksLayer.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      if (e.target.closest('[data-action]')) return;
-
-      const resizeHandle = e.target.closest('.block-resize-handle');
-      const blockEl = e.target.closest('.time-block');
-      if (!blockEl) return;
-
-      const taskId = blockEl.dataset.taskId;
-      const found = findTaskById(taskId);
-      if (!found) return;
-
-      // Clicking a morning carry-over slice from yesterday opens its editor directly
-      if (blockEl.dataset.continuation === '1') {
-        openTaskModal({ task: found.task });
-        return;
-      }
-
-      if (resizeHandle) {
-        startBlockResize(e, blockEl, found.task);
-      } else {
-        startBlockMoveOrClick(e, blockEl, found.task);
-      }
-    });
-
     els.timelineBlocksLayer.addEventListener('click', (e) => {
       const actionBtn = e.target.closest('[data-action]');
-      if (!actionBtn) return;
-      e.stopPropagation();
-      const action = actionBtn.dataset.action;
-      const id = actionBtn.dataset.taskId;
-      if (action === 'toggle-done') toggleTaskDone(id);
-      else if (action === 'focus-task') focusTaskInPomodoro(id);
-      else if (action === 'unschedule') unscheduleTask(id);
-    });
-
-    els.taskListContainer.addEventListener('dragstart', (e) => {
-      const card = e.target.closest('.task-card');
-      if (!card) return;
-      e.dataTransfer.setData('text/plain', card.dataset.taskId);
-      e.dataTransfer.effectAllowed = 'move';
-      card.style.opacity = '0.55';
-    });
-
-    els.taskListContainer.addEventListener('dragend', (e) => {
-      const card = e.target.closest('.task-card');
-      if (card) card.style.opacity = '';
-      els.dropGhost.hidden = true;
-    });
-
-    els.timelineCanvas.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      const canvasRect = els.timelineCanvas.getBoundingClientRect();
-      const y = e.clientY - canvasRect.top;
-      const snappedMins = pxToSnappedMins(y);
-
-      els.dropGhost.hidden = false;
-      els.dropGhost.style.top = `${minsToTopPx(snappedMins)}px`;
-      els.dropGhost.style.height = `${getHourHeight()}px`;
-      els.dropGhostTime.textContent = U.minutesToTime(snappedMins);
-    });
-
-    els.timelineCanvas.addEventListener('dragleave', (e) => {
-      if (!els.timelineCanvas.contains(e.relatedTarget)) {
-        els.dropGhost.hidden = true;
-      }
-    });
-
-    els.timelineCanvas.addEventListener('drop', (e) => {
-      e.preventDefault();
-      els.dropGhost.hidden = true;
-      const taskId = e.dataTransfer.getData('text/plain');
-      const found = findTaskById(taskId);
-      if (!found) return;
-
-      const canvasRect = els.timelineCanvas.getBoundingClientRect();
-      const y = e.clientY - canvasRect.top;
-      const snappedMins = pxToSnappedMins(y);
-      const newStart = U.minutesToTime(snappedMins);
-      const prevMatch = { seriesId: found.task.seriesId, title: found.task.title };
-
-      found.task.startTime = newStart;
-      persist();
-      renderAll();
-
-      showToast(`Đã xếp "${found.task.title}" vào lúc ${newStart}`);
-      showProposalBanner({
-        type: 'upsert',
-        date: found.dateKey,
-        task: found.task,
-        prevMatch,
-        message: `Bạn vừa xếp "${found.task.title}" lúc ${newStart} ngày ${U.formatShortDate(found.dateKey)}. Áp dụng khung giờ này cho các ngày tiếp theo?`
-      });
-      maybeAutoScheduleTaskWebPush(found.task);
-    });
-  }
-
-  function startBlockMoveOrClick(e, blockEl, task) {
-    const startY = e.clientY;
-    const origTop = parseFloat(blockEl.style.top) || 0;
-    const blockHeight = parseFloat(blockEl.style.height) || getHourHeight();
-    const origStartMins = U.timeToMinutes(task.startTime) || 9 * 60;
-    let moved = false;
-    let newMins = origStartMins;
-
-    const onPointerMove = (ev) => {
-      const dy = ev.clientY - startY;
-      if (!moved && Math.abs(dy) < 5) return;
-      if (!moved) {
-        moved = true;
-        blockEl.classList.add('is-dragging');
-        els.dropGhost.hidden = false;
-        els.dropGhost.style.height = `${blockHeight}px`;
-      }
-
-      const rawTop = origTop + dy;
-      newMins = pxToSnappedMins(rawTop);
-      const maxStart = U.TIMELINE_END_HOUR * 60 - 15;
-      newMins = Math.min(newMins, maxStart);
-
-      const snappedTop = minsToTopPx(newMins);
-      blockEl.style.top = `${snappedTop}px`;
-      els.dropGhost.style.top = `${snappedTop}px`;
-      els.dropGhostTime.textContent = `${U.minutesToTime(newMins)} – ${U.formatEndTime(U.minutesToTime(newMins), task.duration)}`;
-    };
-
-    const onPointerUp = () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      blockEl.classList.remove('is-dragging');
-      els.dropGhost.hidden = true;
-
-      if (!moved) {
-        openTaskModal({ task });
+      if (actionBtn) {
+        e.stopPropagation();
+        const action = actionBtn.dataset.action;
+        const id = actionBtn.dataset.taskId;
+        if (action === 'toggle-done') toggleTaskDone(id);
+        else if (action === 'focus-task') focusTaskInPomodoro(id);
+        else if (action === 'unschedule') unscheduleTask(id);
         return;
       }
 
-      const newStartStr = U.minutesToTime(newMins);
-      if (newStartStr !== task.startTime) {
-        const prevMatch = { seriesId: task.seriesId, title: task.title };
-        task.startTime = newStartStr;
-        persist();
-        renderAll();
-        showToast(`Đã dời lịch sang ${newStartStr}`);
-        showProposalBanner({
-          type: 'upsert',
-          date: task.date,
-          task,
-          prevMatch,
-          message: `Bạn vừa dời "${task.title}" sang ${newStartStr} (${U.formatShortDate(task.date)}). Cập nhật giờ mới này cho tất cả các ngày tiếp theo?`
-        });
-        maybeAutoScheduleTaskWebPush(task);
-      } else {
-        renderTimelineBlocks();
-      }
-    };
-
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-  }
-
-  function startBlockResize(e, blockEl, task) {
-    e.preventDefault();
-    e.stopPropagation();
-
-    const startY = e.clientY;
-    const origDuration = Number(task.duration) || 60;
-    const startMins = U.timeToMinutes(task.startTime) || 9 * 60;
-    let newDuration = origDuration;
-
-    blockEl.classList.add('is-dragging');
-
-    const onPointerMove = (ev) => {
-      const hourHeight = getHourHeight();
-      const dy = ev.clientY - startY;
-      const deltaMins = (dy / hourHeight) * 60;
-      const maxDur = 720;
-      newDuration = Math.max(5, Math.min(maxDur, U.snapToStep(origDuration + deltaMins, 5)));
-      const visualDur = Math.min(newDuration, U.TIMELINE_END_HOUR * 60 - startMins);
-      const newHeight = Math.max(U.MIN_BLOCK_PX, (visualDur / 60) * hourHeight - 3);
-      blockEl.style.height = `${newHeight}px`;
-
-      const metaEl = blockEl.querySelector('.block-meta');
-      if (metaEl) {
-        metaEl.innerHTML = `<span>${task.startTime}–${U.formatEndTime(task.startTime, newDuration)}</span><span>•</span><span>${U.formatDurationCompact(newDuration)}</span>`;
-      }
-    };
-
-    const onPointerUp = () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      blockEl.classList.remove('is-dragging');
-
-      if (newDuration !== origDuration) {
-        const prevMatch = { seriesId: task.seriesId, title: task.title };
-        task.duration = newDuration;
-        persist();
-        renderAll();
-        showToast(`Đã đổi thời lượng thành ${U.formatDuration(newDuration)}`);
-        showProposalBanner({
-          type: 'upsert',
-          date: task.date,
-          task,
-          prevMatch,
-          message: `Bạn vừa đổi thời lượng "${task.title}" thành ${U.formatDuration(newDuration)} (${U.formatShortDate(task.date)}). Áp dụng cho các ngày tiếp theo?`
-        });
-        if (getWebPushSettings().enabled) flushCloudPushNow();
-      } else {
-        renderTimelineBlocks();
-      }
-    };
-
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
+      const blockEl = e.target.closest('.time-block');
+      if (!blockEl) return;
+      e.stopPropagation();
+      const found = findTaskById(blockEl.dataset.taskId);
+      if (found) openTaskModal({ task: found.task });
+    });
   }
 
   // =========================================================================
@@ -4357,18 +4146,26 @@
 
     els.taskListContainer.addEventListener('click', (e) => {
       const target = e.target.closest('[data-action]');
-      if (!target) return;
-      const action = target.dataset.action;
-      const taskId = target.dataset.taskId;
-      if (action === 'toggle-done') {
-        toggleTaskDone(taskId);
-      } else if (action === 'edit-task') {
-        const found = findTaskById(taskId);
+      if (target) {
+        const action = target.dataset.action;
+        const taskId = target.dataset.taskId;
+        if (action === 'toggle-done') {
+          toggleTaskDone(taskId);
+        } else if (action === 'edit-task') {
+          const found = findTaskById(taskId);
+          if (found) openTaskModal({ task: found.task });
+        } else if (action === 'delete-task') {
+          deleteTask(taskId);
+        } else if (action === 'focus-task') {
+          focusTaskInPomodoro(taskId);
+        }
+        return;
+      }
+
+      const card = e.target.closest('.task-card');
+      if (card) {
+        const found = findTaskById(card.dataset.taskId);
         if (found) openTaskModal({ task: found.task });
-      } else if (action === 'delete-task') {
-        deleteTask(taskId);
-      } else if (action === 'focus-task') {
-        focusTaskInPomodoro(taskId);
       }
     });
 
