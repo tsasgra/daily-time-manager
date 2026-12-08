@@ -213,7 +213,7 @@
             <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           </button>
 
-          <button class="btn-subtle sm topbar-notify-btn" id="topbarNotifyBtn" title="Cài đặt & hẹn thông báo đẩy về iPhone qua ntfy" aria-label="Cài đặt & hẹn thông báo đẩy về iPhone qua ntfy">
+          <button class="btn-subtle sm topbar-notify-btn" id="topbarNotifyBtn" title="Thông báo đẩy về iPhone" aria-label="Thông báo đẩy về iPhone">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span>Nhắc iPhone</span>
           </button>
@@ -897,7 +897,7 @@
     </div>
   </div>
 
-  <!-- MODAL: IPHONE PUSH NOTIFICATIONS (WEB PUSH + NTFY) -->
+  <!-- MODAL: IPHONE PUSH NOTIFICATIONS (WEB PUSH) -->
   <div class="modal-overlay" id="notifyModalOverlay" hidden aria-hidden="true">
     <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="notifyModalTitle">
       <div class="modal-header">
@@ -914,7 +914,7 @@
             <span class="webpush-status-badge" id="webPushStatusBadge">Chưa bật</span>
           </div>
           <p class="modal-desc">
-            Nhận thông báo đẩy <strong>thật của iOS</strong> trước mỗi việc trong lịch ngay trên màn hình khóa, kể cả khi đã đóng hẳn app (không cần cài thêm app ntfy). Yêu cầu iOS 16.4+ đã thêm vào Màn hình chính.
+            Nhận thông báo đẩy <strong>thật của iOS</strong> trước mỗi việc trong lịch ngay trên màn hình khóa, kể cả khi đã đóng hẳn app. Yêu cầu iOS 16.4+ đã thêm vào Màn hình chính.
           </p>
 
           <div class="webpush-prereq-box" id="webPushPrereqBox" hidden></div>
@@ -937,94 +937,6 @@
             </div>
           </div>
         </div>
-
-        <!-- ALTERNATIVE BLOCK: NTFY APP -->
-        <details class="ntfy-alt-section" id="ntfyAltDetails">
-          <summary class="ntfy-alt-summary">
-            <span class="ntfy-alt-summary-text">
-              <span class="notify-section-heading notify-alt-heading">Cách khác: qua app ntfy</span>
-              <span class="ntfy-alt-summary-note" id="ntfyAltSummaryNote" hidden>Không cần nếu đã bật thông báo trực tiếp ở trên</span>
-            </span>
-          </summary>
-
-          <div class="ntfy-alt-body">
-            <div class="sync-guide-box notify-guide-box">
-              <strong>Cài đặt trên iPhone trong 1 phút (miễn phí, báo ngay cả khi khóa màn hình):</strong>
-              <ol>
-                <li>Vào <strong>App Store</strong> tải ứng dụng miễn phí <strong>ntfy</strong> → mở app và chọn <strong>Cho phép thông báo (Allow Notifications)</strong>.</li>
-                <li>Trong app <strong>ntfy</strong>, bấm dấu <strong>+</strong> (Subscribe) → dán <strong>Tên kênh riêng</strong> ở ô bên dưới → bấm <strong>Subscribe</strong>.</li>
-                <li>Bấm nút <strong>Gửi thử qua ntfy</strong> bên dưới để kiểm tra tiếng ting-ting!</li>
-              </ol>
-            </div>
-
-          <div class="form-group">
-            <label class="field-label" for="ntfyTopicInput">Tên kênh ntfy riêng của bạn (nên đặt khó đoán để giữ riêng tư)</label>
-            <div class="topic-input-row">
-              <input
-                type="text"
-                id="ntfyTopicInput"
-                class="text-input mono-input"
-                placeholder="Ví dụ: nhip-ngay-tu-84x9k2"
-                autocomplete="off"
-                maxlength="64"
-              />
-              <button type="button" class="btn-subtle sm" id="ntfyGenerateTopicBtn" title="Tạo ngẫu nhiên tên kênh khó đoán">Tạo ngẫu nhiên</button>
-              <button type="button" class="btn-subtle sm" id="ntfyCopyTopicBtn" title="Sao chép tên kênh để dán vào app ntfy trên iPhone">Copy</button>
-            </div>
-          </div>
-
-          <div class="form-row-2">
-            <div class="form-group">
-              <label class="field-label" for="ntfyLeadSelect">Nhắc trước giờ bắt đầu</label>
-              <select id="ntfyLeadSelect" class="text-input">
-                <option value="0">Đúng giờ bắt đầu</option>
-                <option value="5" selected>Trước 5 phút (Khuyên dùng)</option>
-                <option value="10">Trước 10 phút</option>
-                <option value="15">Trước 15 phút</option>
-                <option value="30">Trước 30 phút</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="field-label" for="ntfyRangeSelect">Chế độ hẹn thông báo</label>
-              <select id="ntfyRangeSelect" class="text-input">
-                <option value="auto" selected>Tự động mỗi ngày (đến ngày nào báo ngày đó — 365 ngày)</option>
-                <option value="1">Thủ công: Chỉ hôm nay</option>
-                <option value="2">Thủ công: Hôm nay & Ngày mai</option>
-                <option value="3">Thủ công: 3 ngày tới</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="auto-daily-banner" id="ntfyAutoDailyBanner"></div>
-
-          <div class="notify-toggles-row">
-            <label class="checkbox-inline">
-              <input type="checkbox" id="ntfyPomodoroCheck" checked />
-              <span>Báo về iPhone khi hết phiên Pomodoro</span>
-            </label>
-            <label class="checkbox-inline">
-              <input type="checkbox" id="ntfyAutoEditCheck" checked />
-              <span>Tự hẹn ngay khi thêm / đổi giờ việc</span>
-            </label>
-          </div>
-
-          <div class="notify-preview-section">
-            <div class="notify-preview-header">
-              <span class="field-label" style="margin:0">Danh sách hẹn qua ntfy</span>
-              <span class="badge-count" id="notifyQueueCount">0 việc</span>
-            </div>
-            <div class="notify-preview-list" id="notifyPreviewList"></div>
-          </div>
-
-          <div class="modal-footer notify-modal-footer">
-            <button type="button" class="btn-subtle sm" id="ntfyTestBtn">Gửi thử qua ntfy</button>
-            <div class="modal-footer-right">
-              <button type="button" class="btn-subtle sm" id="ntfySaveOnlyBtn">Lưu cài đặt</button>
-              <button type="button" class="btn-primary" id="ntfyScheduleAllBtn">Hẹn thông báo qua ntfy</button>
-            </div>
-          </div>
-          </div>
-        </details>
       </div>
     </div>
   </div>

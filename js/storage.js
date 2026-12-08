@@ -125,48 +125,6 @@
     });
   }
 
-  function createDefaultNtfySettings() {
-    return {
-      topic: '',
-      serverUrl: 'https://ntfy.sh',
-      leadMinutes: 5,
-      rangeMode: 'auto',     // 'auto' (365-day daily auto) | '1' | '2' | '3'
-      autoDailyServer: true, // Vercel Schedule 00:00 VN daily push (when Cloud Sync active)
-      notifyPomodoro: true,
-      autoNotifyOnEdit: true,
-      scheduledKeys: {}
-    };
-  }
-
-  function sanitizeNtfySettings(raw) {
-    const def = createDefaultNtfySettings();
-    if (!raw || typeof raw !== 'object') return def;
-    const now = Date.now();
-    const cleanScheduled = {};
-    if (raw.scheduledKeys && typeof raw.scheduledKeys === 'object') {
-      for (const [k, ts] of Object.entries(raw.scheduledKeys)) {
-        const numTs = Number(ts);
-        if (numTs > now - 3600000) {
-          cleanScheduled[k] = numTs;
-        }
-      }
-    }
-    const rawMode = raw.rangeMode != null ? String(raw.rangeMode) : (raw.rangeDays != null ? 'auto' : 'auto');
-    const validMode = ['auto', '1', '2', '3'].includes(rawMode) ? rawMode : 'auto';
-    return {
-      topic: typeof raw.topic === 'string' ? raw.topic.trim().slice(0, 64) : '',
-      serverUrl: (typeof raw.serverUrl === 'string' && raw.serverUrl.trim().startsWith('https://'))
-        ? raw.serverUrl.trim().replace(/\/+$/, '')
-        : def.serverUrl,
-      leadMinutes: [0, 5, 10, 15, 30].includes(Number(raw.leadMinutes)) ? Number(raw.leadMinutes) : 5,
-      rangeMode: validMode,
-      autoDailyServer: raw.autoDailyServer !== false,
-      notifyPomodoro: raw.notifyPomodoro !== false,
-      autoNotifyOnEdit: raw.autoNotifyOnEdit !== false,
-      scheduledKeys: cleanScheduled
-    };
-  }
-
   function createDefaultWebPushSettings() {
     return {
       enabled: false,
@@ -445,7 +403,6 @@
         sleepTargetHours: 8,
         defaultBedtime: '23:00',
         timelineHourHeight: 288,
-        ntfy: createDefaultNtfySettings(),
         webPush: createDefaultWebPushSettings()
       }
     };
@@ -520,7 +477,6 @@
         timelineHourHeight: [120, 192, 288, 360].includes(Number(obj.settings?.timelineHourHeight))
           ? Number(obj.settings.timelineHourHeight)
           : 288,
-        ntfy: sanitizeNtfySettings(obj.settings?.ntfy),
         webPush: sanitizeWebPushSettings(obj.settings?.webPush)
       }
     };
@@ -837,76 +793,6 @@
   }
 
   // =========================================================================
-  // NTFY IPHONE PUSH NOTIFICATION CLIENT (Uses Vercel /api/notify + direct fallback)
-  // =========================================================================
-  async function sendNtfyNotifications(topic, serverUrl, items) {
-    const cleanTopic = String(topic || '').trim();
-    const cleanServer = String(serverUrl || 'https://ntfy.sh').trim().replace(/\/+$/, '');
-    if (!/^[a-zA-Z0-9_-]{4,64}$/.test(cleanTopic)) {
-      throw new Error('Tên kênh ntfy phải dài 4–64 ký tự (chữ không dấu, số, - hoặc _).');
-    }
-
-    // Prefer Vercel /api/notify when hosted over HTTP(S) to avoid Safari/iOS CORS issues
-    if (canUseCloudApi()) {
-      try {
-        const res = await fetch('/api/notify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ topic: cleanTopic, serverUrl: cleanServer, items })
-        });
-        if (res.status !== 404 && res.status !== 405) {
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            throw new Error(data.error || `Lỗi gửi thông báo (${res.status})`);
-          }
-          return data;
-        }
-      } catch (err) {
-        // If /api/notify returned a validation/server error, rethrow directly
-        if (err && err.message && !/Failed to fetch|NetworkError/i.test(err.message)) {
-          throw err;
-        }
-      }
-    }
-
-    // Fallback: direct publish to ntfy server (for local file:// testing)
-    let sent = 0;
-    let failed = 0;
-    const results = [];
-    for (const item of items) {
-      const payload = {
-        topic: cleanTopic,
-        title: item.title || 'Nhịp Ngày',
-        message: item.message || 'Đến giờ thực hiện công việc!',
-        priority: item.priority || 3
-      };
-      if (item.tags && item.tags.length) payload.tags = item.tags;
-      if (item.click) payload.click = item.click;
-      if (item.delaySeconds && item.delaySeconds >= 10) {
-        payload.delay = `${Math.round(item.delaySeconds)}s`;
-      }
-      try {
-        const r = await fetch(`${cleanServer}/`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        if (r.ok) {
-          sent++;
-          results.push({ key: item.key || null, ok: true });
-        } else {
-          failed++;
-          results.push({ key: item.key || null, ok: false, status: r.status });
-        }
-      } catch (err) {
-        failed++;
-        results.push({ key: item.key || null, ok: false, error: err.message });
-      }
-    }
-    return { ok: sent > 0, sent, failed, results };
-  }
-
-  // =========================================================================
   // NATIVE WEB PUSH CLIENT (/api/push-subscribe & /api/push-schedule)
   // =========================================================================
   async function fetchVapidPublicKey() {
@@ -1018,7 +904,6 @@
     authLogin,
     authLogout,
     authChangePassword,
-    sendNtfyNotifications,
     fetchVapidPublicKey,
     saveWebPushSubscription,
     deleteWebPushSubscription,

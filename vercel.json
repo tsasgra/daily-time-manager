@@ -7,9 +7,6 @@
     "api/auth.js": {
       "maxDuration": 15
     },
-    "api/notify.js": {
-      "maxDuration": 25
-    },
     "api/push-subscribe.js": {
       "maxDuration": 15
     },

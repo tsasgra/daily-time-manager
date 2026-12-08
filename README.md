@@ -48,7 +48,7 @@ git push -u origin main
 
 ## Cài app lên iPhone (PWA) & Thông báo đẩy thật (Web Push + QStash)
 
-Từ **iOS 16.4 trở lên**, Nhịp Ngày có thể cài thẳng ra Màn hình chính như một ứng dụng độc lập (toàn màn hình, không thanh địa chỉ) và gửi **thông báo đẩy thật của iOS** ngay trên màn hình khóa trước mỗi việc trong lịch mà không cần cài thêm app ntfy.
+Từ **iOS 16.4 trở lên**, Nhịp Ngày có thể cài thẳng ra Màn hình chính như một ứng dụng độc lập (toàn màn hình, không thanh địa chỉ) và gửi **thông báo đẩy thật của iOS** trực tiếp qua **Web Push** ngay trên màn hình khóa trước mỗi việc trong lịch (cơ chế thông báo duy nhất của ứng dụng).
 
 ### 1. Các biến môi trường cần thêm trên Vercel
 
