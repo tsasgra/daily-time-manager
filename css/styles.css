@@ -1063,6 +1063,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* In a narrow column the controls drop to a second row instead of covering the title */
+  flex-wrap: wrap;
   gap: 8px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-subtle);
@@ -1073,6 +1075,7 @@ button {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
   flex-wrap: nowrap;
 }
@@ -1089,12 +1092,17 @@ button {
   font-weight: 700;
   letter-spacing: -0.015em;
   white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .panel-hint {
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1948,6 +1956,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1959,6 +1968,7 @@ button {
   background: var(--accent-soft);
   padding: 3px 8px;
   border-radius: 99px;
+  white-space: nowrap;
 }
 
 .pomo-modes {
@@ -3598,6 +3608,19 @@ button {
     grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 1fr);
     grid-template-rows: 1fr auto;
   }
+  /* Next to the sidebar the labelled buttons squeezed the date title away: icon-only here (title/aria-label stay) */
+  .topbar-notify-btn span,
+  .topbar-sleep-btn span,
+  .topbar-propagate-btn span {
+    display: none;
+  }
+  .topbar-notify-btn,
+  .topbar-sleep-btn,
+  .topbar-propagate-btn {
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+  }
   .focus-panel {
     grid-column: 1 / -1;
     flex-direction: row;
@@ -3790,5 +3813,16 @@ button {
   }
   #newTaskBtn {
     margin-left: auto;
+  }
+}
+
+/* iOS Safari zooms the whole page when a field under 16px gets focus: keep fields at 16px on touch screens */
+@media (pointer: coarse) {
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+    font-size: 16px;
+  }
+  /* The larger sort select would otherwise squeeze the search box next to it */
+  .compact-select {
+    max-width: 42%;
   }
 }
