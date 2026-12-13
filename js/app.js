@@ -430,6 +430,41 @@
   }
 
   /** Push state to Cloud immediately (bypassing 1.5s debounce) so push-fire sees fresh task times */
+  // =========================================================================
+  // NEW VERSION CHECK: a tab or installed app left open keeps running old code (and its old
+  // bugs) after a deploy. When the user comes back to it and a new version is out, reload.
+  // =========================================================================
+  const VERSION_FILES = ['/', '/js/app.js', '/js/storage.js', '/js/utils.js', '/css/styles.css'];
+  let loadedVersion = null;
+  let lastVersionCheckAt = 0;
+
+  async function fetchAppVersion() {
+    try {
+      const tags = await Promise.all(VERSION_FILES.map(async (file) => {
+        const res = await fetch(file, { method: 'HEAD', cache: 'no-store' });
+        return res.ok ? (res.headers.get('etag') || res.headers.get('last-modified')) : null;
+      }));
+      return tags.every(Boolean) ? tags.join('|') : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function checkForNewVersion() {
+    if (Date.now() - lastVersionCheckAt < 30000) return;
+    lastVersionCheckAt = Date.now();
+    const version = await fetchAppVersion();
+    if (!version) return;
+    if (!loadedVersion) {
+      loadedVersion = version;
+      return;
+    }
+    // Never reload under the user's hands: an open form or a half-typed quick add waits for the next check
+    if (version === loadedVersion || document.querySelector('.modal-overlay:not([hidden])') || els.quickAddInput.value.trim()) return;
+    if (cloudSyncTimer) await flushCloudPushNow().catch(() => {});
+    location.reload();
+  }
+
   async function flushCloudPushNow() {
     if (
       !state ||
@@ -4675,6 +4710,11 @@
     state = await S.loadStateAsync();
     // Copied right away, before the Cloud pull below may replace the schedule
     S.addDailyBackupIfNeeded(state).catch(() => {});
+    checkForNewVersion(); // records the version this page runs
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkForNewVersion();
+    });
+    window.addEventListener('focus', checkForNewVersion);
     applyTheme();
     applySoundIcon();
     applyTimelineZoomUI();
