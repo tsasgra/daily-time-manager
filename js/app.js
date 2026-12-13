@@ -1740,6 +1740,16 @@
     };
   }
 
+  /** Remember the modal's range for the next time it opens; saved with the next persist() */
+  function rememberModalRange() {
+    state.settings.lastTaskRange = {
+      scope: els.taskScopeSelect.value === 'same-weekday' ? 'same-weekday' : 'custom-days',
+      days: Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1)),
+      weekdays: [...taskWeekdays],
+      weekInterval: Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1))
+    };
+  }
+
   /** Days of this task's series that the delete button would remove, the day being edited included */
   function countModalDeleteDays(dateKey) {
     const dates = editingHabitStats && editingHabitStats.dates;
@@ -1756,6 +1766,7 @@
     const found = id && findTaskById(id);
     if (!found) return;
     const r = getModalRangeArgs();
+    rememberModalRange();
     closeTaskModal();
     if (r.scope === 'single' || !found.task.seriesId) {
       deleteTask(id);
@@ -2121,16 +2132,18 @@
       els.taskHabitStatus.hidden = true;
     }
 
-    els.taskScopeSelect.value = 'custom-days';
+    // Start from the range used last time (scope, days, weekdays, weeks) so it need not be picked again
+    const last = state.settings.lastTaskRange;
+    els.taskScopeSelect.value = last ? last.scope : 'custom-days';
     els.taskTrimBeyondCheck.checked = false;
-    // A series that already runs 2+ weeks starts with the weekdays it is on; anything else with all 7
+    // A series that already runs 2+ weeks keeps the weekdays it is really on
     const seriesDates = editingHabitStats && editingHabitStats.dates;
     taskWeekdays = seriesDates && seriesDates.length > 1
       && U.addDays(seriesDates[0], 13) <= seriesDates[seriesDates.length - 1]
       ? new Set(seriesDates.map(d => U.parseDateKey(d).getDay()))
-      : new Set([0, 1, 2, 3, 4, 5, 6]);
-    setHabitSliderValue(1);
-    setTaskWeekIntervalValue((task && task.repeatWeeks) || 1);
+      : new Set(last ? last.weekdays : [0, 1, 2, 3, 4, 5, 6]);
+    setHabitSliderValue(last ? last.days : 1);
+    setTaskWeekIntervalValue((task && task.repeatWeeks) || (last && last.weekInterval) || 1);
     syncTimeFieldsVisibility();
     updateTaskScopeHint();
     updateTaskTimeSpanHint();
@@ -2165,6 +2178,7 @@
     const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
     const weekInterval = Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1));
     const shouldTrimBeyond = !els.taskTrimBeyondRow.hidden && els.taskTrimBeyondCheck.checked;
+    rememberModalRange();
 
     let finalStart = null;
     let finalDuration = Math.max(1, modalLastDurationMins || 60);

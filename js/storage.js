@@ -580,8 +580,23 @@
         timelineHourHeight: [120, 192, 288, 360].includes(Number(obj.settings?.timelineHourHeight))
           ? Number(obj.settings.timelineHourHeight)
           : 288,
-        webPush: sanitizeWebPushSettings(obj.settings?.webPush)
+        webPush: sanitizeWebPushSettings(obj.settings?.webPush),
+        lastTaskRange: sanitizeTaskRange(obj.settings?.lastTaskRange)
       }
+    };
+  }
+
+  /** The task modal's last used range (scope, days, weekdays, weeks), or null */
+  function sanitizeTaskRange(r) {
+    if (!r || typeof r !== 'object') return null;
+    const weekdays = Array.isArray(r.weekdays)
+      ? [...new Set(r.weekdays.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))]
+      : [];
+    return {
+      scope: r.scope === 'same-weekday' ? 'same-weekday' : 'custom-days',
+      days: Math.max(1, Math.min(365, Math.round(Number(r.days) || 1))),
+      weekdays: weekdays.length ? weekdays : [0, 1, 2, 3, 4, 5, 6],
+      weekInterval: Math.max(1, Math.min(12, Math.round(Number(r.weekInterval) || 1)))
     };
   }
 
