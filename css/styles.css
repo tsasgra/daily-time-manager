@@ -611,6 +611,10 @@ button {
   background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
+.sidebar-action-btn.sidebar-danger-btn,
+.sidebar-action-btn.sidebar-danger-btn:hover {
+  color: var(--danger);
+}
 
 .sidebar-pill {
   margin-left: auto;
@@ -916,6 +920,12 @@ button {
 }
 .icon-btn.muted {
   opacity: 0.6;
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
 }
 
 .mobile-only {
@@ -3820,7 +3830,7 @@ button {
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 440px) {
   .topbar-right {
     flex-wrap: wrap;
     justify-content: flex-start;
@@ -3828,6 +3838,27 @@ button {
   }
   #newTaskBtn {
     margin-left: auto;
+  }
+  /* Row 1: day nav + undo/redo; the divider becomes the line break; row 2: the other buttons */
+  .topbar-right > * {
+    order: 3;
+  }
+  .topbar-right > .day-nav-group {
+    order: 0;
+  }
+  #undoBtn, #redoBtn {
+    order: 1;
+  }
+  #undoBtn {
+    margin-left: auto;
+  }
+  .topbar-right > .topbar-divider {
+    display: block;
+    order: 2;
+    flex-basis: 100%;
+    height: 0;
+    margin: -3px 0;
+    border: 0;
   }
 }
 

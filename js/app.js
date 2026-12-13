@@ -117,6 +117,8 @@
     closeBackupModalBtn: $('closeBackupModalBtn'),
     backupList: $('backupList'),
     wipeAllDataBtn: $('wipeAllDataBtn'),
+    undoBtn: $('undoBtn'),
+    redoBtn: $('redoBtn'),
     exportDataBtn: $('exportDataBtn'),
     importDataBtn: $('importDataBtn'),
     importFileInput: $('importFileInput'),
@@ -359,11 +361,93 @@
 
   function persist(skipAutoCloud) {
     if (!state) return;
+    recordHistory();
     S.saveStateAsync(state);
     updateYearProgressPill();
     if (!skipAutoCloud && cloudStatus.cloudConfigured && hasCloudIdentity() && isAutoSyncEffective()) {
       scheduleCloudPush();
     }
+  }
+
+  // Undo / redo of every change to the schedule, notes and plan (not settings). Each step keeps
+  // only the days it changed, so a 365-day schedule does not fill the phone's memory.
+  const HISTORY_LIMIT = 50;
+  let undoStack = [];
+  let redoStack = [];
+  let historyOwner = null; // the state object the history belongs to: a Cloud pull or restore swaps it
+  let historyBaseline = new Map();
+
+  function historyEntries() {
+    const m = new Map();
+    for (const [k, v] of Object.entries(state.tasksByDate || {})) m.set('t' + k, JSON.stringify(v));
+    for (const [k, v] of Object.entries(state.days || {})) m.set('d' + k, JSON.stringify(v));
+    m.set('p', JSON.stringify(state.planCycle || null));
+    return m;
+  }
+
+  function resetHistory() {
+    historyOwner = state;
+    historyBaseline = historyEntries();
+    undoStack = [];
+    redoStack = [];
+    renderUndoButtons();
+  }
+
+  function recordHistory() {
+    if (state !== historyOwner) return resetHistory();
+    const now = historyEntries();
+    const diff = [];
+    for (const k of new Set([...historyBaseline.keys(), ...now.keys()])) {
+      if (historyBaseline.get(k) !== now.get(k)) diff.push([k, historyBaseline.get(k), now.get(k)]);
+    }
+    historyBaseline = now;
+    if (!diff.length) return;
+    undoStack.push(diff);
+    if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+    redoStack = [];
+    renderUndoButtons();
+  }
+
+  function applyHistoryStep(diff, useOld) {
+    for (const [k, oldValue, newValue] of diff) {
+      const value = useOld ? oldValue : newValue;
+      if (k === 'p') {
+        state.planCycle = JSON.parse(value);
+        continue;
+      }
+      const store = k[0] === 't' ? state.tasksByDate : (state.days = state.days || {});
+      if (value === undefined) delete store[k.slice(1)];
+      else store[k.slice(1)] = JSON.parse(value);
+    }
+    historyBaseline = historyEntries();
+    lastUndoSnapshot = null;
+    hideProposalBanner();
+    persist();
+    renderAll();
+    renderUndoButtons();
+    runSilentAutoWebPushSchedule();
+  }
+
+  function undoStep() {
+    const diff = undoStack.pop();
+    if (!diff) return showToast('Không còn thao tác nào để hoàn tác.');
+    redoStack.push(diff);
+    applyHistoryStep(diff, true);
+    showToast('Đã hoàn tác.');
+  }
+
+  function redoStep() {
+    const diff = redoStack.pop();
+    if (!diff) return showToast('Không còn thao tác nào để làm lại.');
+    undoStack.push(diff);
+    applyHistoryStep(diff, false);
+    showToast('Đã làm lại.');
+  }
+
+  function renderUndoButtons() {
+    if (!els.undoBtn) return;
+    els.undoBtn.disabled = !undoStack.length;
+    els.redoBtn.disabled = !redoStack.length;
   }
 
   function pushUndoSnapshot() {
@@ -1566,6 +1650,7 @@
 
   function renderAll() {
     if (!state) return;
+    if (state !== historyOwner) resetHistory(); // loaded, pulled from Cloud or restored: start a new history
     rebuildSeriesSpanIndex();
     renderHeader();
     renderWeekStrip();
@@ -4675,6 +4760,12 @@
     });
     els.backupList.addEventListener('click', handleBackupListClick);
     els.wipeAllDataBtn.addEventListener('click', wipeAllData);
+    $('sidebarWipeBtn').addEventListener('click', () => {
+      closeMobileSidebar();
+      wipeAllData();
+    });
+    els.undoBtn.addEventListener('click', undoStep);
+    els.redoBtn.addEventListener('click', redoStep);
     els.exportDataBtn.addEventListener('click', exportDataAsJson);
     els.importDataBtn.addEventListener('click', () => els.importFileInput.click());
     els.importFileInput.addEventListener('change', handleImportFile);
@@ -4686,6 +4777,15 @@
     document.addEventListener('keydown', (e) => {
       const tag = (e.target && e.target.tagName) || '';
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      // Ctrl+Z / Ctrl+Y (Cmd on Mac); inside a text field they keep undoing the typing instead
+      const key = e.key.toLowerCase();
+      if (!typing && (e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || key === 'y')) {
+        e.preventDefault();
+        if (key === 'y' || e.shiftKey) redoStep();
+        else undoStep();
+        return;
+      }
 
       if (e.key === 'Escape') {
         closeTaskModal();
