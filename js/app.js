@@ -1781,7 +1781,10 @@
     hideProposalBanner();
     renderAll();
     runSilentAutoWebPushSchedule();
-    showToast(`Đã xóa "${task.title}" ở ${daysTouched + 1} ngày.`, { undo: true });
+    showToast(
+      `Đã xóa "${task.title}" ở ${daysTouched + 1} ngày, từ ${U.formatShortDate(found.dateKey).slice(0, 5)} trở đi. Các ngày trước giữ nguyên.`,
+      { undo: true }
+    );
   }
 
   function unscheduleTask(taskId) {
@@ -1906,7 +1909,14 @@
     els.taskWeekdayWrap.hidden = scope === 'single' || scope === 'same-weekday';
     renderWeekdayPicker(dateKey);
     const deleteDays = countModalDeleteDays(dateKey);
-    els.deleteTaskBtn.textContent = deleteDays > 1 ? `Xóa ở ${deleteDays} ngày` : 'Xóa việc này';
+    // Deleting never reaches back: say so when the series has days before the one being edited
+    const hasEarlierDays = Boolean(editingHabitStats && editingHabitStats.firstDate < dateKey);
+    els.deleteTaskBtn.textContent = deleteDays > 1
+      ? `Xóa ở ${deleteDays} ngày, từ ${U.formatShortDate(dateKey).slice(0, 5)} trở đi`
+      : 'Xóa việc này';
+    els.deleteTaskBtn.title = hasEarlierDays && deleteDays > 1
+      ? `Các ngày trước ${U.formatShortDate(dateKey)} giữ nguyên`
+      : '';
 
     if (scope === 'single') {
       els.taskScopeHint.textContent = `Chỉ lưu cho ngày ${U.formatShortDate(dateKey)} (1 ngày), không làm thay đổi các ngày khác.`;
