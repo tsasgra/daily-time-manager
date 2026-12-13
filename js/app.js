@@ -861,8 +861,8 @@
   }
 
   /** Propagate a single task deletion to matching tasks on future dates */
-  function propagateTaskDelete(deletedTask, scope, customEndDate) {
-    const targetDates = getFutureDatesForScope(deletedTask.date, scope, customEndDate);
+  function propagateTaskDelete(deletedTask, scope, customEndDate, customTotalDays, weekInterval, weekdays) {
+    const targetDates = getFutureDatesForScope(deletedTask.date, scope, customEndDate, customTotalDays, weekInterval, weekdays);
     if (targetDates.length === 0) return { daysTouched: 0, removedCount: 0 };
 
     pushUndoSnapshot();
@@ -1716,6 +1716,49 @@
     });
   }
 
+  /** The modal's range controls (days slider, T2–CN, weekly) as arguments for getFutureDatesForScope */
+  function getModalRangeArgs() {
+    const scope = getTaskScope();
+    return {
+      scope,
+      days: Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1)),
+      weekInterval: Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1)),
+      weekdays: scope === 'same-weekday' ? null : getWeekdayFilter()
+    };
+  }
+
+  /** Days of this task's series that the delete button would remove, the day being edited included */
+  function countModalDeleteDays(dateKey) {
+    const dates = editingHabitStats && editingHabitStats.dates;
+    const r = getModalRangeArgs();
+    if (r.scope === 'single' || !dates) return 1;
+    const has = new Set(dates);
+    return 1 + getFutureDatesForScope(dateKey, r.scope, null, r.days, r.weekInterval, r.weekdays)
+      .filter(d => has.has(d)).length;
+  }
+
+  /** "Xóa" in the task modal removes the task from the same days the range controls would save it to */
+  function deleteTaskFromModal() {
+    const id = els.taskIdInput.value;
+    const found = id && findTaskById(id);
+    if (!found) return;
+    const r = getModalRangeArgs();
+    closeTaskModal();
+    if (r.scope === 'single' || !found.task.seriesId) {
+      deleteTask(id);
+      return;
+    }
+    const task = found.task;
+    pushUndoSnapshot(); // for the toast's "Hoàn tác", taken while this day still has the task
+    const { daysTouched } = propagateTaskDelete(task, r.scope, null, r.days, r.weekInterval, r.weekdays);
+    S.setTasksForDate(state, found.dateKey, getTasksForDate(found.dateKey).filter(t => t.id !== id));
+    persist();
+    hideProposalBanner();
+    renderAll();
+    runSilentAutoWebPushSchedule();
+    showToast(`Đã xóa "${task.title}" ở ${daysTouched + 1} ngày.`, { undo: true });
+  }
+
   function unscheduleTask(taskId) {
     const found = findTaskById(taskId);
     if (!found) return;
@@ -1837,6 +1880,8 @@
     els.taskWeekIntervalWrap.hidden = scope !== 'same-weekday';
     els.taskWeekdayWrap.hidden = scope === 'single' || scope === 'same-weekday';
     renderWeekdayPicker(dateKey);
+    const deleteDays = countModalDeleteDays(dateKey);
+    els.deleteTaskBtn.textContent = deleteDays > 1 ? `Xóa ở ${deleteDays} ngày` : 'Xóa việc này';
 
     if (scope === 'single') {
       els.taskScopeHint.textContent = `Chỉ lưu cho ngày ${U.formatShortDate(dateKey)} (1 ngày), không làm thay đổi các ngày khác.`;
@@ -4486,13 +4531,7 @@
     els.taskForm.addEventListener('submit', handleTaskFormSubmit);
     els.closeTaskModalBtn.addEventListener('click', closeTaskModal);
     els.cancelTaskModalBtn.addEventListener('click', closeTaskModal);
-    els.deleteTaskBtn.addEventListener('click', () => {
-      const id = els.taskIdInput.value;
-      if (id) {
-        closeTaskModal();
-        deleteTask(id);
-      }
-    });
+    els.deleteTaskBtn.addEventListener('click', deleteTaskFromModal);
     els.taskModalOverlay.addEventListener('click', (e) => {
       if (e.target === els.taskModalOverlay) closeTaskModal();
     });
