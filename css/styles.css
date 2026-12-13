@@ -880,6 +880,18 @@ button {
 .btn-danger-ghost:hover {
   background: var(--danger-soft);
 }
+/* Delete sits under the range controls it uses, so the chosen days are right above it */
+.scope-delete-btn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-color: var(--danger);
+  background: var(--bg-surface);
+}
+.scope-delete-btn[hidden] {
+  display: none;
+}
 
 .btn-primary.sm {
   padding: 6px 11px;

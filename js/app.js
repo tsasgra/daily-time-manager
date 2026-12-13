@@ -379,6 +379,7 @@
   let redoStack = [];
   let historyOwner = null; // the state object the history belongs to: a Cloud pull or restore swaps it
   let historyBaseline = new Map();
+  let historyStepOpen = false; // true until the current click's code finishes running
 
   function historyEntries() {
     const m = new Map();
@@ -405,7 +406,19 @@
     }
     historyBaseline = now;
     if (!diff.length) return;
-    undoStack.push(diff);
+    // One click can save several times in a row (e.g. later days, then this day): keep it one undo step
+    const last = undoStack[undoStack.length - 1];
+    if (historyStepOpen && last) {
+      for (const [k, oldValue, newValue] of diff) {
+        const prev = last.find(entry => entry[0] === k);
+        if (prev) prev[2] = newValue;
+        else last.push([k, oldValue, newValue]);
+      }
+    } else {
+      undoStack.push(diff);
+      historyStepOpen = true;
+      queueMicrotask(() => { historyStepOpen = false; });
+    }
     if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
     redoStack = [];
     renderUndoButtons();
@@ -1749,9 +1762,10 @@
       return;
     }
     const task = found.task;
-    pushUndoSnapshot(); // for the toast's "Hoàn tác", taken while this day still has the task
-    const { daysTouched } = propagateTaskDelete(task, r.scope, null, r.days, r.weekInterval, r.weekdays);
+    const before = U.deepClone(state.tasksByDate);
     S.setTasksForDate(state, found.dateKey, getTasksForDate(found.dateKey).filter(t => t.id !== id));
+    const { daysTouched } = propagateTaskDelete(task, r.scope, null, r.days, r.weekInterval, r.weekdays);
+    lastUndoSnapshot = before; // the toast's "Hoàn tác" also brings back this day
     persist();
     hideProposalBanner();
     renderAll();
