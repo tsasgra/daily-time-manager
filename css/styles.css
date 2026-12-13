@@ -685,6 +685,20 @@ button {
   margin-top: 4px;
 }
 
+/* Backup & restore modal */
+.backup-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+.backup-list-title { margin: 4px 0 0; font-size: 13px; font-weight: 700; }
+.backup-list { display: flex; flex-direction: column; gap: 6px; }
+.backup-empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+.backup-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+.backup-item-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; }
+.backup-item-info span { font-size: 12px; color: var(--text-muted); }
+.backup-item .btn-subtle { flex-shrink: 0; }
+
 /* ==========================================================================
    MAIN AREA & TOPBAR
    ========================================================================== */

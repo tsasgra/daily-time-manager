@@ -112,6 +112,10 @@
     openSyncModalBtn: $('openSyncModalBtn'),
     sidebarSyncDot: $('sidebarSyncDot'),
     sidebarSyncLabel: $('sidebarSyncLabel'),
+    openBackupModalBtn: $('openBackupModalBtn'),
+    backupModalOverlay: $('backupModalOverlay'),
+    closeBackupModalBtn: $('closeBackupModalBtn'),
+    backupList: $('backupList'),
     exportDataBtn: $('exportDataBtn'),
     importDataBtn: $('importDataBtn'),
     importFileInput: $('importFileInput'),
@@ -568,30 +572,8 @@
   }
 
   function computeTaskHabitStats(task) {
-    if (!task) return null;
-    if (task.seriesId && seriesSpanMap.has(task.seriesId)) {
-      return seriesSpanMap.get(task.seriesId);
-    }
-    const titleLower = (task.title || '').trim().toLowerCase();
-    if (!titleLower) return null;
-    const dates = [];
-    let doneCount = 0;
-    for (const [dateKey, list] of Object.entries(state.tasksByDate)) {
-      if (!Array.isArray(list)) continue;
-      const match = list.find(t => t && t.title.trim().toLowerCase() === titleLower);
-      if (match) {
-        dates.push(dateKey);
-        if (match.completed) doneCount++;
-      }
-    }
-    dates.sort();
-    return {
-      count: dates.length,
-      doneCount,
-      firstDate: dates[0] || task.date,
-      lastDate: dates[dates.length - 1] || task.date,
-      dates
-    };
+    // Only a series links days: a task added on its own is not a habit, even if other days share its name
+    return task && task.seriesId ? seriesSpanMap.get(task.seriesId) || null : null;
   }
 
   function getHabitMilestoneBadge(totalDays) {
@@ -660,7 +642,8 @@
 
   /**
    * Propagate a single created/edited/moved/resized task to target future dates.
-   * Matches by seriesId first, then by previous title so renamed series still update cleanly.
+   * Copies are found by seriesId only, never by name: two tasks with the same name are two tasks,
+   * so propagating one must not overwrite or delete the other.
    */
   function propagateTaskUpsert(sourceTask, matchInfo, scope, customEndDate, skipUndo, customTotalDays, weekInterval) {
     const targetDates = getFutureDatesForScope(sourceTask.date, scope, customEndDate, customTotalDays, weekInterval);
@@ -679,14 +662,13 @@
       : null;
     sourceTask.repeatWeeks = repeatWeeksVal;
 
+    // The series before this change (sleep may move a task into its own series) and the current one
     const matchSeriesId = (matchInfo && matchInfo.seriesId) || sourceTask.seriesId;
-    const matchTitleLower = ((matchInfo && matchInfo.title) || sourceTask.title).trim().toLowerCase();
 
     targetDates.forEach(dateKey => {
       const list = state.tasksByDate[dateKey] ? [...state.tasksByDate[dateKey]] : [];
       const existingIdx = list.findIndex(t =>
-        (matchSeriesId && t.seriesId === matchSeriesId) ||
-        t.title.trim().toLowerCase() === matchTitleLower
+        t.seriesId === matchSeriesId || t.seriesId === sourceTask.seriesId
       );
 
       if (existingIdx !== -1) {
@@ -731,7 +713,6 @@
   /** Remove future instances of a habit after sourceDate that are NOT in allowedFutureDateSet */
   function trimHabitOutsideFutureDates(task, matchInfo, sourceDate, allowedFutureDateSet) {
     const matchSeriesId = (matchInfo && matchInfo.seriesId) || task.seriesId;
-    const matchTitleLower = ((matchInfo && matchInfo.title) || task.title).trim().toLowerCase();
     let trimmed = 0;
 
     for (const dateKey of Object.keys(state.tasksByDate)) {
@@ -740,8 +721,7 @@
       const list = state.tasksByDate[dateKey];
       if (!Array.isArray(list) || list.length === 0) continue;
       const filtered = list.filter(t => {
-        const isMatch = (matchSeriesId && t.seriesId === matchSeriesId) ||
-          t.title.trim().toLowerCase() === matchTitleLower;
+        const isMatch = Boolean(matchSeriesId) && t.seriesId === matchSeriesId;
         if (isMatch) trimmed++;
         return !isMatch;
       });
@@ -760,7 +740,6 @@
     pushUndoSnapshot();
 
     const matchSeriesId = deletedTask.seriesId;
-    const matchTitleLower = deletedTask.title.trim().toLowerCase();
     let daysTouched = 0;
     let removedCount = 0;
 
@@ -769,8 +748,7 @@
       if (!list || list.length === 0) return;
 
       const filtered = list.filter(t => {
-        const isMatch = (matchSeriesId && t.seriesId === matchSeriesId) ||
-          t.title.trim().toLowerCase() === matchTitleLower;
+        const isMatch = Boolean(matchSeriesId) && t.seriesId === matchSeriesId;
         if (isMatch) removedCount++;
         return !isMatch;
       });
@@ -816,14 +794,11 @@
         }));
         S.setTasksForDate(state, dateKey, cloned);
       } else {
-        // Smart merge: update matching series/title, add missing, preserve unique tasks on targetDate
+        // Smart merge: update each source task's own series copy, add missing ones, and keep every
+        // other task on targetDate (including same-name tasks the user added there by hand)
         const list = state.tasksByDate[dateKey] ? [...state.tasksByDate[dateKey]] : [];
         sourceTasks.forEach(src => {
-          const titleLower = src.title.trim().toLowerCase();
-          const idx = list.findIndex(t =>
-            (src.seriesId && t.seriesId === src.seriesId) ||
-            t.title.trim().toLowerCase() === titleLower
-          );
+          const idx = list.findIndex(t => t.seriesId === src.seriesId);
           if (idx !== -1) {
             list[idx] = {
               ...list[idx],
@@ -1599,6 +1574,11 @@
     if (getWebPushSettings().enabled) flushCloudPushNow();
 
     showToast(`Đã xóa "${removed.title}" ở ngày ${U.formatShortDate(found.dateKey)}`);
+    if (!removed.seriesId) {
+      // A one-day task has no copies on later days; also drop an older banner that could still copy it
+      hideProposalBanner();
+      return;
+    }
     showProposalBanner({
       type: 'delete',
       date: found.dateKey,
@@ -3183,6 +3163,7 @@
         showToast(useAccount ? 'Tài khoản này chưa có bản sao lưu nào trên Cloud.' : 'Chưa có bản sao lưu nào trên Cloud cho mã đồng bộ này.');
         return;
       }
+      await S.addBackup(state, 'before-cloud').catch(() => {});
       pushUndoSnapshot();
       state = result.state;
       if (useAccount) {
@@ -3450,7 +3431,7 @@
 
       if (remote.found && remote.state) {
         const accepted = window.confirm(
-          'Tài khoản đã có lịch. Thay lịch trên máy này bằng lịch của tài khoản? (Nên Xuất JSON trước nếu máy này có lịch riêng cần giữ)'
+          'Tài khoản đã có lịch. Thay lịch trên máy này bằng lịch của tài khoản? (Lịch hiện tại sẽ được lưu thành 1 bản sao lưu, xem ở "Sao lưu & khôi phục")'
         );
         if (!accepted) {
           await S.authLogout().catch(() => {});
@@ -3460,6 +3441,7 @@
           return;
         }
         authUser = loginRes.user;
+        await S.addBackup(state, 'before-cloud').catch(() => {});
         state = remote.state;
         state.settings.syncKey = '';
         state.settings.autoSync = true;
@@ -3719,16 +3701,28 @@
     els.templatesModalOverlay.setAttribute('aria-hidden', 'true');
   }
 
+  /**
+   * Would copying `task` into this day duplicate something already there? A task in a series:
+   * only its own series counts. A one-day task: a one-day task with the same name. A same-name
+   * task from another series is a different task and does not block the copy.
+   */
+  function dayHasTask(dayTasks, task) {
+    const titleLower = task.title.trim().toLowerCase();
+    return dayTasks.some(t => task.seriesId
+      ? t.seriesId === task.seriesId
+      : !t.seriesId && t.title.trim().toLowerCase() === titleLower);
+  }
+
   function applyTemplate(templateId) {
     const tpl = S.DAILY_TEMPLATES.find(t => t.id === templateId);
     if (!tpl) return;
 
-    const list = [...getTasksForDate(selectedDate)];
-    const existingTitles = new Set(list.map(t => t.title.toLowerCase()));
+    const dayTasks = getTasksForDate(selectedDate);
+    const list = [...dayTasks];
     let added = 0;
 
     tpl.items.forEach((item, idx) => {
-      if (existingTitles.has(item.title.toLowerCase())) return;
+      if (dayHasTask(dayTasks, item)) return;
       list.push({
         id: U.generateId('t'),
         seriesId: item.seriesId || U.generateId('s'),
@@ -3787,12 +3781,12 @@
       return;
     }
 
-    const list = [...getTasksForDate(selectedDate)];
-    const existingTitles = new Set(list.map(t => t.title.toLowerCase()));
+    const dayTasks = getTasksForDate(selectedDate);
+    const list = [...dayTasks];
     let moved = 0;
 
     prevUnfinished.forEach((t, idx) => {
-      if (existingTitles.has(t.title.toLowerCase())) return;
+      if (dayHasTask(dayTasks, t)) return;
       list.push({
         id: U.generateId('t'),
         seriesId: t.seriesId || null,
@@ -3824,11 +3818,11 @@
       showToast(`Ngày ${U.formatShortDate(prevDate)} chưa có công việc nào để sao chép.`);
       return;
     }
-    const list = [...getTasksForDate(selectedDate)];
-    const existingTitles = new Set(list.map(t => t.title.toLowerCase()));
+    const dayTasks = getTasksForDate(selectedDate);
+    const list = [...dayTasks];
     let copied = 0;
     prevTasks.forEach((t, idx) => {
-      if (existingTitles.has(t.title.toLowerCase())) return;
+      if (dayHasTask(dayTasks, t)) return;
       list.push({
         id: U.generateId('t'),
         seriesId: t.seriesId || null,
@@ -3980,47 +3974,131 @@
   }
 
   // =========================================================================
-  // EXPORT / IMPORT JSON BACKUP (FULL 365 DAYS)
+  // BACKUP & RESTORE (automatic copies on this device + backup file)
   // =========================================================================
-  function exportDataAsJson() {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
+  const BACKUP_REASON_LABELS = {
+    daily: 'Tự động hằng ngày',
+    'before-restore': 'Trước khi khôi phục',
+    'before-cloud': 'Trước khi tải lịch từ Cloud'
+  };
+
+  function formatBackupTime(ms) {
+    return new Date(ms).toLocaleString('vi-VN', {
+      hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric'
+    });
+  }
+
+  async function openBackupModal() {
+    closeMobileSidebar();
+    els.backupModalOverlay.hidden = false;
+    els.backupModalOverlay.setAttribute('aria-hidden', 'false');
+    await renderBackupList();
+  }
+
+  function closeBackupModal() {
+    els.backupModalOverlay.hidden = true;
+    els.backupModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  async function renderBackupList() {
+    const list = await S.listBackups();
+    els.backupList.innerHTML = list.length === 0
+      ? '<p class="backup-empty">Chưa có bản sao lưu nào trên máy này.</p>'
+      : list.map(b => `
+        <div class="backup-item">
+          <div class="backup-item-info">
+            <strong>${U.escapeHtml(formatBackupTime(b.at))}</strong>
+            <span>${U.escapeHtml(BACKUP_REASON_LABELS[b.reason] || 'Sao lưu')} • ${Number(b.tasks) || 0} việc / ${Number(b.days) || 0} ngày</span>
+          </div>
+          <button type="button" class="btn-subtle sm" data-backup-id="${U.escapeHtml(b.id)}">Khôi phục</button>
+        </div>`).join('');
+  }
+
+  /**
+   * Replace the whole schedule with a backup. The current schedule is saved as a backup first, and
+   * this device's sync code, Cloud and push settings are kept (they are not part of a backup).
+   */
+  async function restoreFromBackupState(raw) {
+    const clean = S.normalizeState(raw);
+    if (!clean) {
+      showToast('Đây không phải bản sao lưu của Nhịp Ngày.');
+      return false;
+    }
+    const savedCurrent = await S.addBackup(state, 'before-restore').then(() => true, () => false);
+    if (!savedCurrent && !window.confirm('Không lưu được bản sao lưu của lịch hiện tại. Vẫn khôi phục?')) {
+      return false;
+    }
+    clean.settings.syncKey = state.settings.syncKey;
+    clean.settings.autoSync = state.settings.autoSync;
+    clean.settings.webPush = state.settings.webPush;
+    pushUndoSnapshot();
+    state = clean;
+    persist();
+    applyTheme();
+    applySoundIcon();
+    applyTimelineZoomUI();
+    renderAll();
+    runSilentAutoWebPushSchedule();
+    const stats = S.computeStorageStats(state);
+    showToast(`Đã khôi phục ${stats.totalTasks} công việc (${stats.totalDaysWithTasks} ngày)!`, { undo: true });
+    return true;
+  }
+
+  async function handleBackupListClick(e) {
+    const btn = e.target.closest('[data-backup-id]');
+    if (!btn) return;
+    const entry = (await S.listBackups()).find(b => b.id === btn.dataset.backupId);
+    if (!entry) return;
+    const ok = window.confirm(`Khôi phục lịch về bản lúc ${formatBackupTime(entry.at)}? Lịch hiện tại sẽ được lưu thành 1 bản sao lưu trước khi thay.`);
+    if (!ok) return;
+    const raw = await S.getBackupState(entry.id).catch(() => null);
+    if (await restoreFromBackupState(raw)) closeBackupModal();
+  }
+
+  async function exportDataAsJson() {
+    const json = JSON.stringify(S.toBackupState(state), null, 2);
+    const fileName = `nhip-ngay-sao-luu-${U.getTodayKey()}.json`;
+    // On a phone the share sheet ("Lưu vào Tệp") is the dependable way to save a file from the installed app
+    if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare) {
+      const file = new File([json], fileName, { type: 'application/json' });
+      if (navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: fileName });
+          showToast('Đã tạo file sao lưu.');
+        } catch (err) {
+          if (!err || err.name !== 'AbortError') showToast('Không chia sẻ được file sao lưu.');
+        }
+        return;
+      }
+    }
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nhip-ngay-365-backup-${U.getTodayKey()}.json`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
-    showToast('Đã xuất file sao lưu toàn bộ 365 ngày (JSON)');
+    // Safari drops the download if the link is revoked right away
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast('Đã tải file sao lưu toàn bộ lịch.');
   }
 
   function handleImportFile(e) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      els.importFileInput.value = '';
+      let parsed = null;
       try {
-        const parsed = JSON.parse(String(reader.result));
-        const clean = S.normalizeState(parsed);
-        if (!clean) {
-          showToast('File JSON không đúng định dạng của Nhịp Ngày.');
-          return;
-        }
-        pushUndoSnapshot();
-        state = clean;
-        persist();
-        applyTheme();
-        applySoundIcon();
-        applyTimelineZoomUI();
-        renderAll();
-        const stats = S.computeStorageStats(state);
-        showToast(`Đã khôi phục ${stats.totalTasks} công việc (${stats.totalDaysWithTasks} ngày)!`, { undo: true });
-      } catch (_) {
-        showToast('Không thể đọc file JSON. Vui lòng kiểm tra lại.');
-      } finally {
-        els.importFileInput.value = '';
+        parsed = JSON.parse(String(reader.result));
+      } catch (_) { /* reported below */ }
+      if (!parsed || !S.normalizeState(parsed)) {
+        showToast('File này không phải file sao lưu của Nhịp Ngày.');
+        return;
       }
+      if (!window.confirm('Thay toàn bộ lịch trên máy này bằng lịch trong file? Lịch hiện tại sẽ được lưu thành 1 bản sao lưu trước khi thay.')) return;
+      if (await restoreFromBackupState(parsed)) closeBackupModal();
     };
     reader.readAsText(file);
   }
@@ -4515,6 +4593,12 @@
       if (e.target === els.analyticsModalOverlay) closeAnalyticsModal();
     });
 
+    els.openBackupModalBtn.addEventListener('click', openBackupModal);
+    els.closeBackupModalBtn.addEventListener('click', closeBackupModal);
+    els.backupModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.backupModalOverlay) closeBackupModal();
+    });
+    els.backupList.addEventListener('click', handleBackupListClick);
     els.exportDataBtn.addEventListener('click', exportDataAsJson);
     els.importDataBtn.addEventListener('click', () => els.importFileInput.click());
     els.importFileInput.addEventListener('change', handleImportFile);
@@ -4536,6 +4620,7 @@
         closeSleepModal();
         closeTemplatesModal();
         closeAnalyticsModal();
+        closeBackupModal();
         closePropagateModal();
         closeYearMapModal();
         closeSyncModal();
@@ -4554,6 +4639,7 @@
         !els.sleepModalOverlay.hidden ||
         !els.templatesModalOverlay.hidden ||
         !els.analyticsModalOverlay.hidden ||
+        !els.backupModalOverlay.hidden ||
         !els.propagateModalOverlay.hidden ||
         !els.yearMapModalOverlay.hidden ||
         !els.syncModalOverlay.hidden;
@@ -4587,6 +4673,8 @@
     bindEvents();
 
     state = await S.loadStateAsync();
+    // Copied right away, before the Cloud pull below may replace the schedule
+    S.addDailyBackupIfNeeded(state).catch(() => {});
     applyTheme();
     applySoundIcon();
     applyTimelineZoomUI();
@@ -4625,6 +4713,7 @@
         if (remote.found && remote.state && remote.state.updatedAt > (state.updatedAt || 0)) {
           const keepKey = useAccount ? '' : state.settings.syncKey;
           const keepAuto = useAccount ? true : state.settings.autoSync;
+          await S.addBackup(state, 'before-cloud').catch(() => {});
           state = remote.state;
           state.settings.syncKey = keepKey;
           state.settings.autoSync = keepAuto;

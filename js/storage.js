@@ -125,6 +125,88 @@
     });
   }
 
+  async function idbDelete(key) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const req = tx.objectStore(IDB_STORE).delete(key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  // =========================================================================
+  // BACKUPS ON THIS DEVICE (one per day + one before each data replace)
+  // =========================================================================
+  const BACKUP_INDEX_KEY = 'backup_index_v1';
+  const MAX_DAILY_BACKUPS = 7;
+  const MAX_OTHER_BACKUPS = 5;
+
+  /** Copy of the state without what belongs to this device/account (sync code, push settings) */
+  function toBackupState(state) {
+    const copy = U.deepClone(state);
+    copy.settings = { ...copy.settings, syncKey: '' };
+    delete copy.settings.webPush;
+    return copy;
+  }
+
+  /** Newest first: [{ id, at, dateKey, reason, tasks, days }] (each state is stored under 'backup_' + id) */
+  async function listBackups() {
+    const list = await idbGet(BACKUP_INDEX_KEY).catch(() => null);
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function getBackupState(id) {
+    return idbGet('backup_' + id);
+  }
+
+  // Backups are written one at a time so two of them (e.g. daily + before-cloud at startup) never drop each other from the index
+  let backupQueue = Promise.resolve();
+  function queueBackupJob(job) {
+    const run = backupQueue.then(job);
+    backupQueue = run.catch(() => {});
+    return run;
+  }
+
+  /** reason: 'daily' | 'before-restore' | 'before-cloud' */
+  function addBackup(state, reason) {
+    const copy = toBackupState(state); // cloned now: the caller may replace state right after
+    return queueBackupJob(() => writeBackup(copy, reason));
+  }
+
+  async function writeBackup(copy, reason) {
+    const stats = computeStorageStats(copy);
+    const entry = {
+      id: U.generateId('b'),
+      at: Date.now(),
+      dateKey: U.getTodayKey(),
+      reason,
+      tasks: stats.totalTasks,
+      days: stats.totalDaysWithTasks
+    };
+    await idbSet('backup_' + entry.id, copy);
+    const list = [entry, ...(await listBackups())];
+    const keep = [
+      ...list.filter(b => b.reason === 'daily').slice(0, MAX_DAILY_BACKUPS),
+      ...list.filter(b => b.reason !== 'daily').slice(0, MAX_OTHER_BACKUPS)
+    ].sort((a, b) => b.at - a.at);
+    await idbSet(BACKUP_INDEX_KEY, keep);
+    const keepIds = new Set(keep.map(b => b.id));
+    await Promise.all(list.filter(b => !keepIds.has(b.id)).map(b => idbDelete('backup_' + b.id).catch(() => {})));
+    return entry;
+  }
+
+  /** The first app open of each day keeps a copy of the schedule as it was before that day's edits */
+  function addDailyBackupIfNeeded(state) {
+    const copy = toBackupState(state);
+    return queueBackupJob(async () => {
+      const today = U.getTodayKey();
+      const list = await listBackups();
+      if (list.some(b => b.reason === 'daily' && b.dateKey === today)) return null;
+      return writeBackup(copy, 'daily');
+    });
+  }
+
   function createDefaultWebPushSettings() {
     return {
       enabled: false,
@@ -896,6 +978,11 @@
     getCycleEndDate,
     getPropagationEndDate,
     computeStorageStats,
+    toBackupState,
+    listBackups,
+    getBackupState,
+    addBackup,
+    addDailyBackupIfNeeded,
     checkCloudStatus,
     pushToCloud,
     pullFromCloud,
