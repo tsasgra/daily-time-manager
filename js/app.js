@@ -116,6 +116,7 @@
     backupModalOverlay: $('backupModalOverlay'),
     closeBackupModalBtn: $('closeBackupModalBtn'),
     backupList: $('backupList'),
+    wipeAllDataBtn: $('wipeAllDataBtn'),
     exportDataBtn: $('exportDataBtn'),
     importDataBtn: $('importDataBtn'),
     importFileInput: $('importFileInput'),
@@ -4090,6 +4091,45 @@
     if (await restoreFromBackupState(raw)) closeBackupModal();
   }
 
+  /**
+   * Erase every task, note and backup, here and (through the normal sync) on Cloud. The login,
+   * sync code, notification setup and look (theme, sound) stay, so the app keeps working.
+   */
+  async function wipeAllData() {
+    const typed = window.prompt(
+      'Xóa sạch toàn bộ lịch, ghi chú, thống kê và mọi bản sao lưu trên máy này'
+      + (hasCloudIdentity() ? ' và trên Cloud' : '')
+      + '. Không thể hoàn tác.\n\nGõ chữ XÓA để xác nhận:'
+    );
+    if (typed === null) return;
+    if (!['XÓA', 'XOA'].includes(typed.normalize('NFC').trim().toUpperCase())) {
+      showToast('Chưa xóa gì: cần gõ đúng chữ XÓA.');
+      return;
+    }
+
+    const keep = state.settings;
+    const empty = S.createEmptyState();
+    empty.settings = {
+      ...empty.settings,
+      theme: keep.theme,
+      soundEnabled: keep.soundEnabled,
+      syncKey: keep.syncKey,
+      autoSync: keep.autoSync,
+      webPush: keep.webPush
+    };
+    await S.clearAllBackups().catch(() => {});
+    lastUndoSnapshot = null;
+    hideProposalBanner();
+    state = empty;
+    persist();
+    if (hasCloudIdentity()) await flushCloudPushNow();
+    selectedDate = U.getTodayKey();
+    closeBackupModal();
+    renderAll();
+    runSilentAutoWebPushSchedule();
+    showToast('Đã xóa sạch toàn bộ dữ liệu.');
+  }
+
   async function exportDataAsJson() {
     const json = JSON.stringify(S.toBackupState(state), null, 2);
     const fileName = `nhip-ngay-sao-luu-${U.getTodayKey()}.json`;
@@ -4634,6 +4674,7 @@
       if (e.target === els.backupModalOverlay) closeBackupModal();
     });
     els.backupList.addEventListener('click', handleBackupListClick);
+    els.wipeAllDataBtn.addEventListener('click', wipeAllData);
     els.exportDataBtn.addEventListener('click', exportDataAsJson);
     els.importDataBtn.addEventListener('click', () => els.importFileInput.click());
     els.importFileInput.addEventListener('change', handleImportFile);

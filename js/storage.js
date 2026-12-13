@@ -196,6 +196,27 @@
     return entry;
   }
 
+  /** Delete every backup on this device and the old localStorage copies the app could load data back from */
+  function clearAllBackups() {
+    return queueBackupJob(async () => {
+      const list = await listBackups();
+      await Promise.all(list.map(b => idbDelete('backup_' + b.id).catch(() => {})));
+      await idbDelete(BACKUP_INDEX_KEY);
+      try {
+        global.localStorage.removeItem(FALLBACK_LS_KEY);
+        global.localStorage.removeItem(LEGACY_LS_KEY);
+      } catch (_) { /* storage unavailable: nothing to remove */ }
+    });
+  }
+
+  /** A state with no tasks, notes or habits (unlike createSeedState, which adds sample tasks) */
+  function createEmptyState() {
+    const empty = createSeedState();
+    empty.tasksByDate = {};
+    empty.days = {};
+    return empty;
+  }
+
   /** The first app open of each day keeps a copy of the schedule as it was before that day's edits */
   function addDailyBackupIfNeeded(state) {
     const copy = toBackupState(state);
@@ -983,6 +1004,8 @@
     getBackupState,
     addBackup,
     addDailyBackupIfNeeded,
+    clearAllBackups,
+    createEmptyState,
     checkCloudStatus,
     pushToCloud,
     pullFromCloud,
