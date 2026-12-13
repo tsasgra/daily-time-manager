@@ -1947,11 +1947,11 @@
       const freqText = weekInterval === 1 ? 'mỗi tuần 1 lần' : `mỗi ${weekInterval} tuần 1 lần`;
       els.taskScopeHint.textContent = `Lặp ${freqText} vào ${U.getWeekdayFull(dateKey)} — tổng ${totalDays} lần trong ${sliderDays} ngày (${U.formatShortDate(dateKey)} → ${U.formatShortDate(spanEnd)})${sampleStr}.`;
     } else if (weekdays) {
-      const removeCount = editingHabitStats && editingHabitStats.dates
-        ? editingHabitStats.dates.filter(d => d > dateKey && !weekdays.has(U.parseDateKey(d).getDay())).length
+      const keptCount = editingHabitStats && editingHabitStats.dates
+        ? editingHabitStats.dates.filter(d => d > dateKey && d <= lastDate && !weekdays.has(U.parseDateKey(d).getDay())).length
         : 0;
-      els.taskScopeHint.textContent = `Sẽ có việc này vào ${formatWeekdaySet(weekdays)}: tổng ${totalDays} ngày (${U.formatShortDate(dateKey)} → ${U.formatShortDate(lastDate)}).`
-        + (removeCount > 0 ? ` Bỏ việc này khỏi ${removeCount} ngày không được tích.` : '');
+      els.taskScopeHint.textContent = `Chỉ lưu vào ${formatWeekdaySet(weekdays)}: tổng ${totalDays} ngày (${U.formatShortDate(dateKey)} → ${U.formatShortDate(lastDate)}).`
+        + (keptCount > 0 ? ` ${keptCount} ngày không được tích giữ nguyên như cũ.` : '');
     } else {
       els.taskScopeHint.textContent = `Sẽ áp dụng & duy trì trong ${totalDays} ngày liên tiếp (${U.formatShortDate(dateKey)} → ${U.formatShortDate(lastDate)}).${milestone ? ' ' + milestone : ''}`;
     }
@@ -2262,15 +2262,12 @@
     if (scope !== 'single') {
       const customDaysArg = (scope === 'custom-days' || scope === 'same-weekday') ? sliderDays : null;
       const weekdays = scope === 'same-weekday' ? null : getWeekdayFilter();
-      const targetFutureDates = getFutureDatesForScope(targetDate, scope, null, customDaysArg, weekInterval, weekdays);
+      // Only the ticked weekdays are added or edited; unticked days keep the task as it was
       propagatedCount = propagateTaskUpsert(savedTask, prevMatch, scope, null, true, customDaysArg, weekInterval, weekdays);
       if (shouldTrimBeyond) {
-        trimmedCount = trimHabitOutsideFutureDates(savedTask, prevMatch, targetDate, new Set(targetFutureDates));
-        persist();
-      } else if (weekdays) {
-        // Unticked weekdays lose this task on every later day; ticked days outside the range are kept
-        const keep = new Set(Object.keys(state.tasksByDate).filter(d => weekdays.has(U.parseDateKey(d).getDay())));
-        trimmedCount = trimHabitOutsideFutureDates(savedTask, prevMatch, targetDate, keep);
+        // Trims only past the end of the range, whatever weekdays are ticked
+        const rangeDates = getFutureDatesForScope(targetDate, scope, null, customDaysArg, weekInterval);
+        trimmedCount = trimHabitOutsideFutureDates(savedTask, prevMatch, targetDate, new Set(rangeDates));
         persist();
       }
       hideProposalBanner();
