@@ -1782,39 +1782,24 @@
   }
 
   function syncSliderFromScopeSelect() {
-    const scope = els.taskScopeSelect.value;
-    const dateKey = els.taskDateInput.value || selectedDate;
-    if (scope === 'single') {
-      setHabitSliderValue(1);
-    } else if (scope === 'next-7') {
-      setHabitSliderValue(8);
-    } else if (scope === 'next-30') {
-      setHabitSliderValue(31);
-    } else if (scope === 'all-following') {
+    // Weekly repeats over a 1-day span would add nothing: start them at the rest of the plan
+    if (els.taskScopeSelect.value === 'same-weekday' && Number(els.taskHabitDaysSlider.value) <= 1) {
+      const dateKey = els.taskDateInput.value || selectedDate;
       const rem = getFutureDatesForScope(dateKey, 'all-following').length + 1;
       setHabitSliderValue(Math.min(365, rem));
-    } else if (scope === 'same-weekday') {
-      if (Number(els.taskHabitDaysSlider.value) <= 1) {
-        const rem = getFutureDatesForScope(dateKey, 'all-following').length + 1;
-        setHabitSliderValue(Math.min(365, rem));
-      }
-    } else if (scope === 'custom-days') {
-      if (Number(els.taskHabitDaysSlider.value) <= 1) {
-        setHabitSliderValue(21);
-      }
     }
     updateTaskScopeHint();
   }
 
   function handleHabitSliderChanged(rawDays) {
-    const days = Math.max(1, Math.min(365, Math.round(Number(rawDays) || 1)));
-    setHabitSliderValue(days);
-    if (days <= 1) {
-      els.taskScopeSelect.value = 'single';
-    } else if (els.taskScopeSelect.value !== 'same-weekday') {
-      els.taskScopeSelect.value = 'custom-days';
-    }
+    setHabitSliderValue(rawDays);
     updateTaskScopeHint();
+  }
+
+  /** The select only picks "by number of days" or "weekly"; a 1-day span means this day only */
+  function getTaskScope() {
+    if (els.taskScopeSelect.value === 'same-weekday') return 'same-weekday';
+    return Number(els.taskHabitDaysSlider.value) <= 1 ? 'single' : 'custom-days';
   }
 
   const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -1844,7 +1829,7 @@
   }
 
   function updateTaskScopeHint() {
-    const scope = els.taskScopeSelect.value;
+    const scope = getTaskScope();
     const dateKey = els.taskDateInput.value || selectedDate;
     const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
     const weekInterval = Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1));
@@ -2077,7 +2062,7 @@
       els.taskHabitStatus.hidden = true;
     }
 
-    els.taskScopeSelect.value = 'single';
+    els.taskScopeSelect.value = 'custom-days';
     els.taskTrimBeyondCheck.checked = false;
     // A series that already runs 2+ weeks starts with the weekdays it is on; anything else with all 7
     const seriesDates = editingHabitStats && editingHabitStats.dates;
@@ -2117,7 +2102,7 @@
     const id = els.taskIdInput.value;
     const isScheduled = els.taskScheduledCheck.checked;
     const targetDate = els.taskDateInput.value || selectedDate;
-    const scope = els.taskScopeSelect.value || 'single';
+    const scope = getTaskScope();
     const sliderDays = Math.max(1, Math.min(365, Number(els.taskHabitDaysSlider.value) || 1));
     const weekInterval = Math.max(1, Math.min(12, Number(els.taskWeekIntervalSlider.value) || 1));
     const shouldTrimBeyond = !els.taskTrimBeyondRow.hidden && els.taskTrimBeyondCheck.checked;
