@@ -566,6 +566,84 @@
     location.reload();
   }
 
+  // =========================================================================
+  // PULL FROM CLOUD: on startup and whenever the app comes back to the screen. A phone left open in
+  // the background otherwise keeps an old schedule and, on its next save, writes it over the newer
+  // one another device put on Cloud.
+  // =========================================================================
+  let lastCloudCheckAt = 0;
+  let cloudCheckRunning = false;
+
+  /**
+   * Cloud's copy replaces this device's only when this device has no change Cloud is missing.
+   * When both changed since they last matched, the user picks which one to keep.
+   */
+  async function syncFromCloud() {
+    if (!state || !cloudStatus.cloudConfigured || !hasCloudIdentity() || !isAutoSyncEffective()) return;
+    const useAccount = Boolean(authUser);
+    const remote = await S.pullFromCloud(getActiveSyncKey(), useAccount);
+    if (!remote.found || !remote.state) return;
+
+    const remoteAt = Number(remote.state.updatedAt) || 0;
+    const localAt = Number(state.updatedAt) || 0;
+    const syncedAt = S.getCloudSyncedAt();
+    // Data from before sync tracking: the newer copy wins, as before
+    const cloudChanged = syncedAt === null ? remoteAt > localAt : remoteAt > syncedAt;
+    const localChanged = syncedAt !== null && localAt > syncedAt;
+
+    if (!cloudChanged) {
+      if (localAt !== remoteAt && (localChanged || syncedAt === null)) {
+        await S.pushToCloud(state, getActiveSyncKey(), useAccount);
+      } else if (syncedAt === null) {
+        S.markCloudSynced(localAt);
+      }
+      return;
+    }
+
+    if (localChanged) {
+      const useCloud = window.confirm(
+        'Lịch trên máy này và lịch trên Cloud (do máy khác lưu) đều vừa thay đổi.\n\n'
+        + 'OK: dùng lịch trên Cloud (lịch của máy này được lưu thành 1 bản sao lưu).\n'
+        + 'Hủy: giữ lịch của máy này và ghi lên Cloud.'
+      );
+      if (!useCloud) {
+        await S.pushToCloud(state, getActiveSyncKey(), useAccount);
+        return;
+      }
+    }
+
+    await S.addBackup(state, 'before-cloud').catch(() => {});
+    const keepKey = useAccount ? '' : state.settings.syncKey;
+    const keepAuto = useAccount ? true : state.settings.autoSync;
+    state = remote.state;
+    state.settings.syncKey = keepKey;
+    state.settings.autoSync = keepAuto;
+    await S.saveStateAsync(state);
+    S.markCloudSynced(state.updatedAt);
+    hideProposalBanner();
+    applyTheme();
+    applySoundIcon();
+    applyTimelineZoomUI();
+    renderAll();
+    updateNotifySidebarPill();
+    showToast('Đã lấy lịch mới nhất từ Cloud (do máy khác lưu).');
+  }
+
+  async function syncFromCloudOnResume() {
+    if (!startupCloudPullOk || cloudCheckRunning || Date.now() - lastCloudCheckAt < 15000) return;
+    // Never swap the schedule under an open form or a half-typed quick add
+    if (document.querySelector('.modal-overlay:not([hidden])') || els.quickAddInput.value.trim()) return;
+    lastCloudCheckAt = Date.now();
+    cloudCheckRunning = true;
+    try {
+      await syncFromCloud();
+    } catch (_) {
+      // Offline or Cloud down: the next resume tries again
+    } finally {
+      cloudCheckRunning = false;
+    }
+  }
+
   async function flushCloudPushNow() {
     if (
       !state ||
@@ -3416,6 +3494,7 @@
         state.settings.autoSync = els.autoSyncCheck.checked;
       }
       await S.saveStateAsync(state);
+      S.markCloudSynced(state.updatedAt);
       cloudStatus.state = 'synced';
       startupCloudPullOk = true;
       cloudStatus.lastSyncedAt = Date.now();
@@ -3691,6 +3770,7 @@
           getWebPushSettings().enabled = true;
         }
         await S.saveStateAsync(state);
+        S.markCloudSynced(state.updatedAt);
       } else {
         // Account has no Cloud schedule yet -> push current device's schedule up
         authUser = loginRes.user;
@@ -4976,9 +5056,15 @@
     S.addDailyBackupIfNeeded(state).catch(() => {});
     checkForNewVersion(); // records the version this page runs
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') checkForNewVersion();
+      if (document.visibilityState === 'visible') {
+        checkForNewVersion();
+        syncFromCloudOnResume();
+      }
     });
-    window.addEventListener('focus', checkForNewVersion);
+    window.addEventListener('focus', () => {
+      checkForNewVersion();
+      syncFromCloudOnResume();
+    });
     applyTheme();
     applySoundIcon();
     applyTimelineZoomUI();
@@ -5012,23 +5098,8 @@
     // Auto-pull newer cloud snapshot on startup if logged in or legacy Cloud Sync enabled
     if (cloudStatus.cloudConfigured && hasCloudIdentity() && isAutoSyncEffective()) {
       try {
-        const useAccount = Boolean(authUser);
-        const remote = await S.pullFromCloud(getActiveSyncKey(), useAccount);
-        if (remote.found && remote.state && remote.state.updatedAt > (state.updatedAt || 0)) {
-          const keepKey = useAccount ? '' : state.settings.syncKey;
-          const keepAuto = useAccount ? true : state.settings.autoSync;
-          await S.addBackup(state, 'before-cloud').catch(() => {});
-          state = remote.state;
-          state.settings.syncKey = keepKey;
-          state.settings.autoSync = keepAuto;
-          await S.saveStateAsync(state);
-          applyTheme();
-          applySoundIcon();
-          applyTimelineZoomUI();
-          renderAll();
-          updateNotifySidebarPill();
-          showToast('Đã tự động đồng bộ bản lịch mới nhất từ Cloud Vercel.');
-        }
+        lastCloudCheckAt = Date.now();
+        await syncFromCloud();
         startupCloudPullOk = true;
         cloudStatus.state = 'synced';
         cloudStatus.lastSyncedAt = Date.now();

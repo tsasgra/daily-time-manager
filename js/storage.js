@@ -774,6 +774,7 @@
     if (cleanKey) {
       headers['X-Sync-Key'] = cleanKey;
     }
+    const sentAt = state.updatedAt;
     const res = await fetch('/api/sync', {
       method: 'POST',
       credentials: 'same-origin',
@@ -784,7 +785,28 @@
     if (!res.ok) {
       throw new Error(data.error || `Lỗi đồng bộ (${res.status})`);
     }
+    markCloudSynced(sentAt);
     return data;
+  }
+
+  // The local save time (state.updatedAt) this device last knew to match Cloud: a later local save
+  // is a change Cloud does not have yet; a later Cloud save is one this device has not seen yet.
+  const CLOUD_SYNCED_AT_KEY = 'nhip_ngay_cloud_synced_at';
+
+  function markCloudSynced(updatedAt) {
+    try {
+      global.localStorage.setItem(CLOUD_SYNCED_AT_KEY, String(Number(updatedAt) || 0));
+    } catch (_) { /* storage unavailable: falls back to comparing save times */ }
+  }
+
+  /** null when this device never recorded a sync (data from before this was tracked) */
+  function getCloudSyncedAt() {
+    try {
+      const raw = global.localStorage.getItem(CLOUD_SYNCED_AT_KEY);
+      return raw === null ? null : Number(raw) || 0;
+    } catch (_) {
+      return null;
+    }
   }
 
   async function pullFromCloud(syncKey, useSession) {
@@ -1024,6 +1046,8 @@
     checkCloudStatus,
     pushToCloud,
     pullFromCloud,
+    markCloudSynced,
+    getCloudSyncedAt,
     authGetMe,
     authRegister,
     authLogin,
