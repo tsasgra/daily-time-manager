@@ -592,9 +592,10 @@
     const localChanged = syncedAt !== null && localAt > syncedAt;
 
     if (!cloudChanged) {
-      if (localAt !== remoteAt && (localChanged || syncedAt === null)) {
+      // A device that never synced keeps the old rule: its next own save is what reaches Cloud
+      if (localChanged && localAt !== remoteAt) {
         await S.pushToCloud(state, getActiveSyncKey(), useAccount);
-      } else if (syncedAt === null) {
+      } else if (syncedAt === null && localAt === remoteAt) {
         S.markCloudSynced(localAt);
       }
       return;
